@@ -58,8 +58,7 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 		return nil
 	}
 
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -102,8 +101,7 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 		}
 	}
 
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -140,8 +138,7 @@ func (c *CoreUpdateCmd) Run(g *Globals) error {
 	if c.Version != "" {
 		builder.Flag("version", c.Version)
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -165,7 +162,7 @@ func (c *CoreVerifyChecksumsCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("core", "verify-checksums").Build(site.WPPath)
+	cmd := wpcli.New("core", "verify-checksums")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -189,7 +186,7 @@ func (c *CoreIsInstalledCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("core", "is-installed").Build(site.WPPath)
+	cmd := wpcli.New("core", "is-installed")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err

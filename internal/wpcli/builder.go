@@ -6,17 +6,29 @@ import (
 	"strings"
 )
 
+// Word is a fixed wp-cli command word, such as "post" or "update". Only an
+// untyped string constant converts to Word implicitly, so a user value cannot
+// become a command word by accident: pass user values with Arg, which escapes
+// them. Build writes words unescaped.
+type Word string
+
 // Command builds a wp-cli command string with proper shell escaping.
 type Command struct {
-	parts     []string
+	parts     []Word
 	flags     map[string]string
 	boolFlags []string
-	args      []string
+	args      []arg
 	format    string
 }
 
-// New creates a new wp-cli command builder.
-func New(parts ...string) *Command {
+// arg is a positional argument. Display hides the value of a hidden one.
+type arg struct {
+	value  string
+	hidden bool
+}
+
+// New creates a new wp-cli command builder for the fixed command words.
+func New(parts ...Word) *Command {
 	return &Command{
 		parts: parts,
 		flags: make(map[string]string),
@@ -41,15 +53,32 @@ func (c *Command) Format(f string) *Command {
 	return c
 }
 
-// Arg adds a positional argument.
+// Arg adds a positional argument, including an empty one.
 func (c *Command) Arg(value string) *Command {
-	c.args = append(c.args, value)
+	c.args = append(c.args, arg{value: value})
+	return c
+}
+
+// ValueArg adds a positional argument that may hold a secret, such as an
+// option or meta value. Display shows only its length.
+func (c *Command) ValueArg(value string) *Command {
+	c.args = append(c.args, arg{value: value, hidden: true})
 	return c
 }
 
 // Build returns the full command string: "cd {wpPath} && wp {parts} {args} {flags}"
 // Path expressions preserve remote ~/ expansion; other values are single-quoted.
 func (c *Command) Build(wpPath string) string {
+	return c.build(wpPath, false)
+}
+
+// Display returns the command as Build does, with each ValueArg value
+// replaced by its length, for verbose and dry-run output.
+func (c *Command) Display(wpPath string) string {
+	return c.build(wpPath, true)
+}
+
+func (c *Command) build(wpPath string, display bool) string {
 	var b strings.Builder
 
 	b.WriteString("cd ")
@@ -58,12 +87,16 @@ func (c *Command) Build(wpPath string) string {
 
 	for _, p := range c.parts {
 		b.WriteByte(' ')
-		b.WriteString(p)
+		b.WriteString(string(p))
 	}
 
 	for _, a := range c.args {
 		b.WriteByte(' ')
-		b.WriteString(shellEscape(a))
+		if display && a.hidden {
+			fmt.Fprintf(&b, "<value, %d bytes>", len(a.value))
+		} else {
+			b.WriteString(shellEscape(a.value))
+		}
 	}
 
 	if c.format != "" {
@@ -98,13 +131,23 @@ func (c *Command) Build(wpPath string) string {
 	return b.String()
 }
 
+// Name returns the command words, e.g. "post meta update", without arguments
+// or flags.
+func (c *Command) Name() string {
+	words := make([]string, len(c.parts))
+	for i, p := range c.parts {
+		words[i] = string(p)
+	}
+	return strings.Join(words, " ")
+}
+
 // CacheKey returns the normalized form for cache lookup:
 // "command:sorted_flags" e.g., "plugin list:--format=json --status=active"
 func (c *Command) CacheKey() string {
 	var parts []string
 
 	// Command parts
-	cmdPart := strings.Join(c.parts, " ")
+	cmdPart := c.Name()
 
 	// Collect all flags into a sorted list
 	var flagParts []string

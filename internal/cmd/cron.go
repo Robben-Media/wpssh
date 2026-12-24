@@ -63,7 +63,7 @@ func (c *CronEventListCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("cron", "event", "list").Format("json").Build(site.WPPath))
+		wpcli.New("cron", "event", "list").Format("json"))
 	if err != nil {
 		return err
 	}
@@ -78,23 +78,23 @@ func (c *CronEventListCmd) Run(g *Globals) error {
 }
 
 func (c *CronEventRunCmd) Run(g *Globals) error {
-	return execPassthrough(g, "cron", "event", "run", c.Hook)
+	return execPassthrough(g, wpcli.New("cron", "event", "run").Arg(c.Hook))
 }
 
 func (c *CronEventScheduleCmd) Run(g *Globals) error {
-	parts := []string{"cron", "event", "schedule", c.Hook, c.NextRun}
+	cmd := wpcli.New("cron", "event", "schedule").Arg(c.Hook).Arg(c.NextRun)
 	if c.Recurrence != "" {
-		parts = append(parts, c.Recurrence)
+		cmd.Arg(c.Recurrence)
 	}
-	return execPassthrough(g, parts...)
+	return execPassthrough(g, cmd)
 }
 
 func (c *CronEventUnscheduleCmd) Run(g *Globals) error {
-	return execPassthrough(g, "cron", "event", "unschedule", c.Hook)
+	return execPassthrough(g, wpcli.New("cron", "event", "unschedule").Arg(c.Hook))
 }
 
 func (c *CronEventDeleteCmd) Run(g *Globals) error {
-	return execPassthrough(g, "cron", "event", "delete", c.Hook)
+	return execPassthrough(g, wpcli.New("cron", "event", "delete").Arg(c.Hook))
 }
 
 func (c *CronScheduleListCmd) Run(g *Globals) error {
@@ -109,7 +109,7 @@ func (c *CronScheduleListCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("cron", "schedule", "list").Format("json").Build(site.WPPath))
+		wpcli.New("cron", "schedule", "list").Format("json"))
 	if err != nil {
 		return err
 	}
@@ -124,5 +124,5 @@ func (c *CronScheduleListCmd) Run(g *Globals) error {
 }
 
 func (c *CronTestCmd) Run(g *Globals) error {
-	return execPassthrough(g, "cron", "test")
+	return execPassthrough(g, wpcli.New("cron", "test"))
 }

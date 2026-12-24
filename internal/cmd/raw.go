@@ -50,21 +50,26 @@ func (c *RawCmd) runWithIO(g *Globals, stdin io.Reader) error {
 		return err
 	}
 
-	// Build the raw command by passing all args through.
-	builder := wpcli.New(c.Args...)
-	cmd := builder.Build(site.WPPath)
+	// Build the raw command by passing all args through unescaped: raw's
+	// argv is a wp command line by design, checked above by checkRawArgs.
+	// This is the only place a user value may become a wpcli.Word.
+	words := make([]wpcli.Word, len(c.Args))
+	for i, a := range c.Args {
+		words[i] = wpcli.Word(a)
+	}
+	builder := wpcli.New(words...)
 	var result internalssh.ExecResult
 	if readsStdin && !g.DryRun {
 		input, err := rawInput(stdin)
 		if err != nil {
 			return err
 		}
-		result, err = rc.ExecWPStdin(context.Background(), site, cmd, input)
+		result, err = rc.ExecWPStdin(context.Background(), site, builder.Build(site.WPPath), input)
 		if err != nil {
 			return err
 		}
 	} else {
-		result, err = rc.ExecWP(context.Background(), site, cmd)
+		result, err = rc.ExecWP(context.Background(), site, builder)
 		if err != nil {
 			return err
 		}

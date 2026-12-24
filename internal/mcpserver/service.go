@@ -82,7 +82,12 @@ func (s *liveService) Run(ctx context.Context, alias string, command *wpcli.Comm
 		return "", fmt.Errorf("resolve site: %w", err)
 	}
 
-	result, err := adapter.ForSite(site).Exec(ctx, s.ssh, site, command.Build(site.WPPath))
+	wpCmd, err := adapter.BuildCommand(site, command)
+	if err != nil {
+		return "", fmt.Errorf("build command: %w", err)
+	}
+
+	result, err := adapter.ForSite(site).Exec(ctx, s.ssh, site, wpCmd)
 	if err != nil {
 		return "", fmt.Errorf("execute over SSH: %w", err)
 	}

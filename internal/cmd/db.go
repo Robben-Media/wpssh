@@ -87,7 +87,7 @@ func (c *DBQueryCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("db", "query").Arg(c.SQL).Build(site.WPPath))
+		wpcli.New("db", "query").Arg(c.SQL))
 	if err != nil {
 		return err
 	}
@@ -99,23 +99,23 @@ func (c *DBQueryCmd) Run(g *Globals) error {
 }
 
 func (c *DBSearchCmd) Run(g *Globals) error {
-	return execPassthrough(g, "db", "search", c.Term)
+	return execPassthrough(g, wpcli.New("db", "search").Arg(c.Term))
 }
 
 func (c *DBSizeCmd) Run(g *Globals) error {
-	return execPassthrough(g, "db", "size")
+	return execPassthrough(g, wpcli.New("db", "size"))
 }
 
 func (c *DBTablesCmd) Run(g *Globals) error {
-	return execPassthrough(g, "db", "tables")
+	return execPassthrough(g, wpcli.New("db", "tables"))
 }
 
 func (c *DBPrefixCmd) Run(g *Globals) error {
-	return execPassthrough(g, "db", "prefix")
+	return execPassthrough(g, wpcli.New("db", "prefix"))
 }
 
 func (c *DBCheckCmd) Run(g *Globals) error {
-	return execPassthrough(g, "db", "check")
+	return execPassthrough(g, wpcli.New("db", "check"))
 }
 
 func (c *DBRepairCmd) Run(g *Globals) error {
@@ -130,7 +130,7 @@ func (c *DBRepairCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("db", "repair").Build(site.WPPath))
+		wpcli.New("db", "repair"))
 	if err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func (c *DBOptimizeCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("db", "optimize").Build(site.WPPath))
+		wpcli.New("db", "optimize"))
 	if err != nil {
 		return err
 	}
@@ -184,7 +184,7 @@ func (c *DBResetCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("db", "reset").Build(site.WPPath))
+		wpcli.New("db", "reset"))
 	if err != nil {
 		return err
 	}

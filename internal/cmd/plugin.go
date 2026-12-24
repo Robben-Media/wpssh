@@ -106,8 +106,7 @@ func (c *PluginListCmd) Run(g *Globals) error {
 		}
 	}
 
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -144,8 +143,7 @@ func (c *PluginInstallCmd) Run(g *Globals) error {
 	if c.Activate {
 		builder.BoolFlag("activate")
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -169,7 +167,7 @@ func (c *PluginActivateCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "activate").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "activate").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -194,7 +192,7 @@ func (c *PluginDeactivateCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "deactivate").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "deactivate").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -219,7 +217,7 @@ func (c *PluginDeleteCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "delete").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "delete").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -250,8 +248,7 @@ func (c *PluginUpdateCmd) Run(g *Globals) error {
 	} else if c.Plugin != "" {
 		builder.Arg(c.Plugin)
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -275,7 +272,7 @@ func (c *PluginSearchCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "search").Arg(c.Term).Format("json").Build(site.WPPath)
+	cmd := wpcli.New("plugin", "search").Arg(c.Term).Format("json")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -303,7 +300,7 @@ func (c *PluginGetCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "get").Arg(c.Plugin).Format("json").Build(site.WPPath)
+	cmd := wpcli.New("plugin", "get").Arg(c.Plugin).Format("json")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -331,7 +328,7 @@ func (c *PluginIsActiveCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "is-active").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "is-active").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -356,7 +353,7 @@ func (c *PluginIsInstalledCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "is-installed").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "is-installed").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -385,8 +382,7 @@ func (c *PluginStatusCmd) Run(g *Globals) error {
 	if c.Plugin != "" {
 		builder.Arg(c.Plugin)
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -415,8 +411,7 @@ func (c *PluginVerifyChecksumsCmd) Run(g *Globals) error {
 	} else {
 		builder.BoolFlag("all")
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -439,7 +434,7 @@ func (c *PluginAutoUpdatesEnableCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "auto-updates", "enable").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "auto-updates", "enable").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -464,7 +459,7 @@ func (c *PluginAutoUpdatesDisableCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("plugin", "auto-updates", "disable").Arg(c.Plugin).Build(site.WPPath)
+	cmd := wpcli.New("plugin", "auto-updates", "disable").Arg(c.Plugin)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
@@ -493,8 +488,7 @@ func (c *PluginAutoUpdatesStatusCmd) Run(g *Globals) error {
 	if c.Plugin != "" {
 		builder.Arg(c.Plugin)
 	}
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
