@@ -10,7 +10,7 @@ import (
 // BuildCommand returns the remote command line that runs cmd on site. For WP
 // Engine it fails when the gateway would change one of cmd's values.
 func BuildCommand(site *registry.Site, cmd *wpcli.Command) (string, error) {
-	if ForSite(site).Name() == "wpengine" {
+	if _, ok := ForSite(site).(*WPEngineAdapter); ok {
 		if err := cmd.CheckGateway(); err != nil {
 			return "", fmt.Errorf("%s: %w", site.Alias, err)
 		}

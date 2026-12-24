@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -65,6 +66,7 @@ var valueCases = []valueCase{
 func sentWP(t *testing.T, host string, vc valueCase, value string) ([]string, error) {
 	t.Helper()
 	execs := sshSite(t, host)
+	noRateLimit(t)
 	err := vc.run(&Globals{Site: "site", NoCache: true}, value)
 	got := execs()
 	sent := make([]string, 0, len(got))
@@ -76,6 +78,23 @@ func sentWP(t *testing.T, host string, vc valueCase, value string) ([]string, er
 		sent = append(sent, line)
 	}
 	return sent, err
+}
+
+// noRateLimit lifts the default wait between commands to the site sshSite
+// serves, so many cases run quickly.
+func noRateLimit(t *testing.T) {
+	t.Helper()
+	home := os.Getenv("HOME")
+	sshConfig, err := os.ReadFile(filepath.Join(home, ".ssh", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := strings.Cut(string(sshConfig), "Port ")
+	port, _, _ = strings.Cut(port, "\n")
+	cfg := `{"rate_limits":{"127.0.0.1:` + port + `":{"delay":0,"max_conns":3}}}`
+	if err := os.WriteFile(filepath.Join(home, ".config", "wpgo", "config.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestValuesTheGatewayWouldChange checks the exact command a standard host
@@ -152,6 +171,7 @@ func TestOutputHidesValues(t *testing.T) {
 			for _, dryRun := range []bool{true, false} {
 				t.Run(fmt.Sprintf("%s/%s/dry-run=%t", vc.name, host, dryRun), func(t *testing.T) {
 					sshSite(t, host)
+					noRateLimit(t)
 					out, err := captureStderr(t, func() error {
 						return vc.run(&Globals{Site: "site", NoCache: true, DryRun: dryRun, Verbose: true}, secret)
 					})
