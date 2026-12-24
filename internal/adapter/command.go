@@ -7,9 +7,13 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// BuildCommand returns the remote command line that runs cmd on site. For WP
-// Engine it fails when the gateway would change one of cmd's values.
+// BuildCommand returns the remote command line that runs cmd on site. It fails
+// when wp would read one of cmd's values as an option and, for WP Engine, when
+// the gateway would change one.
 func BuildCommand(site *registry.Site, cmd *wpcli.Command) (string, error) {
+	if err := cmd.CheckOptions(); err != nil {
+		return "", fmt.Errorf("%s: %w", site.Alias, err)
+	}
 	if _, ok := ForSite(site).(*WPEngineAdapter); ok {
 		if err := cmd.CheckGateway(); err != nil {
 			return "", fmt.Errorf("%s: %w", site.Alias, err)

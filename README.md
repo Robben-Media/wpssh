@@ -296,9 +296,11 @@ wpgo -s mysite eval "echo get_option('siteurl');"
 
 `eval` runs any PHP, so it can write files on the server. Take backups and exports with `wpgo db export`, never with `eval`.
 
-### Values on WP Engine
+### Values wpgo refuses
 
 `wpgo` and the MCP server escape every value, so on a standard host spaces, quotes, line breaks and shell characters reach wp as typed. A required value may be empty. An optional argument or flag left empty is omitted, including the value of `option patch`. WP Engine's SSH gateway drops that quoting and has a shell parse the words again. There both refuse a value the gateway would change before anything is sent, and other values work as usual.
+
+On every host both also refuse a value that starts with `--`, because wp reads it as an option. Values such as `-5` work, and so do flag values such as `--post_title=--draft--`. On the command line, put `--` before the arguments when one starts with `-`: `wpgo option update -- offset -5`. To pass wp options, use `raw`.
 
 To write such a value, pipe PHP to `wp eval-file -` and pass the value as base64:
 

@@ -6,6 +6,26 @@ import (
 	"unicode"
 )
 
+// useEvalFile is how to write a value that wp or the gateway would not take as
+// it is.
+const useEvalFile = "Pipe PHP to `wp eval-file -` over ssh and pass the value as a base64 argument; " +
+	"the README (\"Values wpgo refuses\") has the command"
+
+// CheckOptions returns an error when a value starts with "--": wp reads such a
+// word as an option, quoted or not. The error says which value it is and never
+// shows it. Flag values are not checked, because wp reads --key=value as one
+// word, and command words are not, because they are fixed and raw checks its
+// own.
+func (c *Command) CheckOptions() error {
+	for i, a := range c.args {
+		if strings.HasPrefix(a.value, "--") {
+			return fmt.Errorf("nothing was sent: argument %d of `wp %s` starts with \"--\", so wp would read it as an option. "+
+				useEvalFile, i+1, c.Name())
+		}
+	}
+	return nil
+}
+
 // CheckGateway returns an error when WP Engine's SSH gateway would change one
 // of the command's values: it drops the quoting Build adds and parses the
 // words again. The error says which value it is and never shows it. Command
@@ -27,8 +47,7 @@ func (c *Command) CheckGateway() error {
 func (c *Command) gatewayError(which string) error {
 	return fmt.Errorf("nothing was sent: WP Engine's SSH gateway drops quoting and would change %s of `wp %s`, "+
 		"because it is empty or holds a space, a line break or shell syntax. "+
-		"Pipe PHP to `wp eval-file -` over ssh and pass the value as a base64 argument; "+
-		"the README (\"Values on WP Engine\") has the command", which, c.Name())
+		useEvalFile, which, c.Name())
 }
 
 // gatewayKeeps reports whether a shell passes word on unchanged without
