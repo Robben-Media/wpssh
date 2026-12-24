@@ -66,8 +66,9 @@ func sentWP(t *testing.T, host string, vc valueCase, value string) ([]string, er
 	t.Helper()
 	execs := sshSite(t, host)
 	err := vc.run(&Globals{Site: "site", NoCache: true}, value)
-	var sent []string
-	for _, e := range execs() {
+	got := execs()
+	sent := make([]string, 0, len(got))
+	for _, e := range got {
 		_, line, ok := strings.Cut(e.command, " && wp ")
 		if !ok {
 			t.Fatalf("server got %q, want cd ... && wp ...", e.command)
@@ -127,7 +128,7 @@ func TestValuesTheGatewayWouldChange(t *testing.T) {
 func TestPlainValuesReachBothHosts(t *testing.T) {
 	for _, host := range []string{"standard", "wpengine"} {
 		for _, vc := range valueCases {
-			for _, value := range []string{"plain", "--quiet", "https://example.com/a-b_c#d,e=f+g@h%20i", "café"} {
+			for _, value := range []string{"simple", "--quiet", "https://example.com/a-b_c#d,e=f+g@h%20i", "café"} {
 				t.Run(host+"/"+vc.name+"/"+value, func(t *testing.T) {
 					sent, err := sentWP(t, host, vc, value)
 					if err != nil {
@@ -209,11 +210,13 @@ func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 				break
 			}
 			out, _ := dryRunCLI(t, "standard", argv)
-			if !strings.Contains(out, "sentinel") && !strings.Contains(out, "<value, ") {
-				continue // The value stays on this machine, such as a local dump path.
+			out, _, _ = strings.Cut(out, " > ") // A local dump path follows.
+			shown, hidden := strings.Contains(out, "sentinel"), strings.Contains(out, "<value, ")
+			if !shown && !hidden {
+				continue // The value stays on this machine.
 			}
 			checked++
-			if !strings.Contains(out, "'sentinel x'") && !strings.Contains(out, "<value, ") {
+			if shown && !strings.Contains(out, "sentinel x'") {
 				t.Errorf("%s %s is sent unquoted: %s", path, name, out)
 			}
 			out, err := dryRunCLI(t, "wpengine", argv)
@@ -261,7 +264,7 @@ func slotArgv(leaf *kong.Node, slot int) (argv []string, name string) {
 		case v.Enum != "":
 			val = strings.Split(v.Enum, ",")[0]
 		case kind == reflect.String || kind == reflect.Slice:
-			val = "plain"
+			val = "simple"
 			if seen == slot {
 				val, name = "sentinel x", v.Name
 			}
