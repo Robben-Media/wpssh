@@ -26,7 +26,7 @@ func (c *SearchReplaceCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("search-replace").Arg(c.Old).Arg(c.New).Build(site.WPPath)
+	cmd := wpcli.New("search-replace").Arg(c.Old).Arg(c.New)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err

@@ -253,7 +253,7 @@ type siteDatabase struct {
 }
 
 func (d *siteDatabase) DatabaseName(ctx context.Context) (string, error) {
-	result, err := d.rc.ExecWP(ctx, d.site, wpcli.New("config", "get").Arg("DB_NAME").Build(d.site.WPPath))
+	result, err := d.rc.ExecWP(ctx, d.site, wpcli.New("config", "get").Arg("DB_NAME"))
 	if err != nil {
 		return "", err
 	}

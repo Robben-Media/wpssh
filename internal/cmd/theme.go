@@ -98,8 +98,7 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 		}
 	}
 
-	cmd := builder.Build(site.WPPath)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -135,7 +134,7 @@ func (c *ThemeInstallCmd) Run(g *Globals) error {
 	if c.Activate {
 		builder.BoolFlag("activate")
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -159,7 +158,7 @@ func (c *ThemeActivateCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "activate").Arg(c.Theme).Build(site.WPPath))
+		wpcli.New("theme", "activate").Arg(c.Theme))
 	if err != nil {
 		return err
 	}
@@ -183,7 +182,7 @@ func (c *ThemeDeleteCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "delete").Arg(c.Theme).Build(site.WPPath))
+		wpcli.New("theme", "delete").Arg(c.Theme))
 	if err != nil {
 		return err
 	}
@@ -212,7 +211,7 @@ func (c *ThemeUpdateCmd) Run(g *Globals) error {
 	} else if c.Theme != "" {
 		builder.Arg(c.Theme)
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -236,7 +235,7 @@ func (c *ThemeSearchCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "search").Arg(c.Term).Format("json").Build(site.WPPath))
+		wpcli.New("theme", "search").Arg(c.Term).Format("json"))
 	if err != nil {
 		return err
 	}
@@ -262,7 +261,7 @@ func (c *ThemeGetCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "get").Arg(c.Theme).Format("json").Build(site.WPPath))
+		wpcli.New("theme", "get").Arg(c.Theme).Format("json"))
 	if err != nil {
 		return err
 	}
@@ -285,7 +284,11 @@ func (c *ThemeIsInstalledCmd) Run(g *Globals) error {
 }
 
 func (c *ThemeStatusCmd) Run(g *Globals) error {
-	return execPassthrough(g, "theme", "status", c.Theme)
+	cmd := wpcli.New("theme", "status")
+	if c.Theme != "" {
+		cmd.Arg(c.Theme)
+	}
+	return execPassthrough(g, cmd)
 }
 
 func (c *ThemeAutoUpdatesEnableCmd) Run(g *Globals) error {
@@ -300,7 +303,7 @@ func (c *ThemeAutoUpdatesEnableCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "auto-updates", "enable").Arg(c.Theme).Build(site.WPPath))
+		wpcli.New("theme", "auto-updates", "enable").Arg(c.Theme))
 	if err != nil {
 		return err
 	}
@@ -324,7 +327,7 @@ func (c *ThemeAutoUpdatesDisableCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("theme", "auto-updates", "disable").Arg(c.Theme).Build(site.WPPath))
+		wpcli.New("theme", "auto-updates", "disable").Arg(c.Theme))
 	if err != nil {
 		return err
 	}
@@ -337,5 +340,9 @@ func (c *ThemeAutoUpdatesDisableCmd) Run(g *Globals) error {
 }
 
 func (c *ThemeAutoUpdatesStatusCmd) Run(g *Globals) error {
-	return execPassthrough(g, "theme", "auto-updates", "status", c.Theme)
+	cmd := wpcli.New("theme", "auto-updates", "status")
+	if c.Theme != "" {
+		cmd.Arg(c.Theme)
+	}
+	return execPassthrough(g, cmd)
 }

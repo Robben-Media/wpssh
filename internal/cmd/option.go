@@ -50,7 +50,7 @@ type OptionPluckCmd struct {
 }
 
 func (c *OptionGetCmd) Run(g *Globals) error {
-	return execPassthrough(g, "option", "get", c.Key)
+	return execPassthrough(g, wpcli.New("option", "get").Arg(c.Key))
 }
 
 func (c *OptionUpdateCmd) Run(g *Globals) error {
@@ -65,7 +65,7 @@ func (c *OptionUpdateCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("option", "update").Arg(c.Key).Arg(c.Value).Build(site.WPPath))
+		wpcli.New("option", "update").Arg(c.Key).ValueArg(c.Value))
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (c *OptionAddCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("option", "add").Arg(c.Key).Arg(c.Value).Build(site.WPPath))
+		wpcli.New("option", "add").Arg(c.Key).ValueArg(c.Value))
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (c *OptionDeleteCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("option", "delete").Arg(c.Key).Build(site.WPPath))
+		wpcli.New("option", "delete").Arg(c.Key))
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (c *OptionListCmd) Run(g *Globals) error {
 		}
 	}
 
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -183,9 +183,9 @@ func (c *OptionPatchCmd) Run(g *Globals) error {
 
 	builder := wpcli.New("option", "patch").Arg(c.Action).Arg(c.Key).Arg(c.KeyPath)
 	if c.Value != "" {
-		builder.Arg(c.Value)
+		builder.ValueArg(c.Value)
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -198,5 +198,5 @@ func (c *OptionPatchCmd) Run(g *Globals) error {
 }
 
 func (c *OptionPluckCmd) Run(g *Globals) error {
-	return execPassthrough(g, "option", "pluck", c.Key, c.KeyPath)
+	return execPassthrough(g, wpcli.New("option", "pluck").Arg(c.Key).Arg(c.KeyPath))
 }

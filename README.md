@@ -296,6 +296,22 @@ wpgo -s mysite eval "echo get_option('siteurl');"
 
 `eval` runs any PHP, so it can write files on the server. Take backups and exports with `wpgo db export`, never with `eval`.
 
+### Values on WP Engine
+
+`wpgo` and the MCP server escape every value, so on a standard host spaces, quotes, `;`, `$()`, line breaks and empty values reach wp as typed. WP Engine's SSH gateway drops that quoting and has a shell parse the words again. There both refuse a value the gateway would change before anything is sent, and other values work as usual.
+
+To write such a value, pipe PHP to `wp eval-file -` and pass the value as base64:
+
+```bash
+value_b64=$(printf '%s' 'Spring cleaning tips' | base64 | tr -d '\n')
+ssh myinstall "wp eval-file - 7 title $value_b64 --path=/sites/myinstall" <<'PHP'
+<?php
+WP_CLI::run_command(['post', 'meta', 'update', $args[0], $args[1], base64_decode($args[2], true)], []);
+PHP
+```
+
+`--verbose` and `--dry-run` show only the length of option, meta, config, cache and transient values. `raw` prints and sends its arguments as typed, under its own checks below.
+
 ### raw -- Pass-through to wp-cli
 
 ```bash
