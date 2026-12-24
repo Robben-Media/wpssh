@@ -142,12 +142,37 @@ func TestValuesTheGatewayWouldChange(t *testing.T) {
 	}
 }
 
-// TestPlainValuesReachBothHosts checks values the gateway keeps whole,
-// including one that wp reads as the global option --quiet, are sent alike.
+// TestValuesThatLookLikeOptionsAreRefused checks no host is sent a value that
+// starts with "--".
+func TestValuesThatLookLikeOptionsAreRefused(t *testing.T) {
+	for _, host := range []string{"standard", "wpengine"} {
+		for _, vc := range valueCases {
+			for _, value := range []string{"--", "--quiet", "--name=value", "-- two words"} {
+				t.Run(host+"/"+vc.name+"/"+value, func(t *testing.T) {
+					sent, err := sentWP(t, host, vc, value)
+					if len(sent) != 0 {
+						t.Fatalf("sent %q, want nothing", sent)
+					}
+					if err == nil {
+						t.Fatal("no error")
+					}
+					for _, want := range []string{"option", "wp eval-file -", "base64"} {
+						if !strings.Contains(err.Error(), want) {
+							t.Errorf("error %q lacks %q", err, want)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestPlainValuesReachBothHosts checks values the gateway keeps whole are sent
+// alike to both kinds of host.
 func TestPlainValuesReachBothHosts(t *testing.T) {
 	for _, host := range []string{"standard", "wpengine"} {
 		for _, vc := range valueCases {
-			for _, value := range []string{"simple", "--quiet", "https://example.com/a-b_c#d,e=f+g@h%20i", "café"} {
+			for _, value := range []string{"simple", "-5", "-", "-a", "a--b", "https://example.com/a-b_c#d,e=f+g@h%20i", "café"} {
 				t.Run(host+"/"+vc.name+"/"+value, func(t *testing.T) {
 					sent, err := sentWP(t, host, vc, value)
 					if err != nil {
@@ -212,7 +237,8 @@ var slotSkip = []string{"help", "setup", "version", "sites", "raw"}
 
 // TestEveryCommandEscapesOrRefusesItsValues fills one string argument or flag
 // of each site command at a time with a value holding a space. A standard
-// host must be sent it in one quoted piece, and WP Engine must refuse it.
+// host must be sent it in one quoted piece, and WP Engine must refuse it. Both
+// must refuse an argument that starts with "--".
 func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 	parser, err := kong.New(&CLI{}, slotOptions...)
 	if err != nil {
@@ -225,7 +251,7 @@ func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 			continue
 		}
 		for slot := 0; ; slot++ {
-			argv, name := slotArgv(leaf, slot)
+			argv, name := slotArgv(leaf, slot, "sentinel x")
 			if name == "" {
 				break
 			}
@@ -242,6 +268,22 @@ func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 			out, err := dryRunCLI(t, "wpengine", argv)
 			if err == nil || !strings.Contains(err.Error(), "wp eval-file -") {
 				t.Errorf("%s %s is not refused on WP Engine: err %v, output %s", path, name, err, out)
+			}
+			argv, _ = slotArgv(leaf, slot, "--sentinel")
+			for _, host := range []string{"standard", "wpengine"} {
+				out, err := dryRunCLI(t, host, argv)
+				if strings.HasPrefix(name, "--") {
+					// wp reads --flag=value as one word.
+					if !strings.Contains(out, "='--sentinel'") {
+						t.Errorf("%s %s is not sent on %s: err %v, output %s", path, name, host, err, out)
+					}
+					continue
+				}
+				// wp db query has an earlier check with its own message.
+				if err == nil || strings.Contains(out, "[dry-run]") ||
+					!strings.Contains(err.Error(), "as an option") && !strings.Contains(err.Error(), "refusing `wp db query` flag --sentinel") {
+					t.Errorf("%s %s takes an option on %s: err %v, output %s", path, name, host, err, out)
+				}
 			}
 		}
 	}
@@ -272,10 +314,10 @@ func dryRunCLI(t *testing.T, host string, argv []string) (string, error) {
 	return captureStderr(t, func() error { return ctx.Run(&cli.Globals) })
 }
 
-// slotArgv returns argv for leaf with a value holding a space in its slot-th
-// string argument or flag and plain values elsewhere, and that slot's name,
-// which is empty when leaf has no such slot.
-func slotArgv(leaf *kong.Node, slot int) (argv []string, name string) {
+// slotArgv returns argv for leaf with value in its slot-th string flag or
+// argument and plain values elsewhere, and that slot's name, which starts with
+// "--" for a flag and is empty when leaf has no such slot.
+func slotArgv(leaf *kong.Node, slot int, value string) (argv []string, name string) {
 	argv = strings.Fields(strings.TrimPrefix(leaf.FullPath(), "wpgo "))
 	seen := 0
 	fill := func(v *kong.Value, prefix string) {
@@ -286,7 +328,10 @@ func slotArgv(leaf *kong.Node, slot int) (argv []string, name string) {
 		case kind == reflect.String || kind == reflect.Slice:
 			val = "simple"
 			if seen == slot {
-				val, name = "sentinel x", v.Name
+				val, name = value, strings.TrimSuffix(prefix, "=")
+				if name == "" {
+					name = v.Name
+				}
 			}
 			seen++
 		case kind == reflect.Bool:
@@ -294,13 +339,14 @@ func slotArgv(leaf *kong.Node, slot int) (argv []string, name string) {
 		}
 		argv = append(argv, prefix+val)
 	}
-	for _, a := range leaf.Positional {
-		fill(a, "")
-	}
 	for _, f := range leaf.Flags {
 		if !f.Hidden && f.Name != "help" {
 			fill(f.Value, "--"+f.Name+"=")
 		}
+	}
+	argv = append(argv, "--")
+	for _, a := range leaf.Positional {
+		fill(a, "")
 	}
 	return argv, name
 }
