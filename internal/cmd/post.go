@@ -76,7 +76,7 @@ func (c *PostListCmd) Run(g *Globals) error {
 	if c.PostType != "" {
 		builder.Flag("post_type", c.PostType)
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func (c *PostCreateCmd) Run(g *Globals) error {
 	if c.PostTitle != "" {
 		builder.Flag("post_title", c.PostTitle)
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func (c *PostGetCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("post", "get").Arg(fmt.Sprint(c.ID)).Format("json").Build(site.WPPath))
+		wpcli.New("post", "get").Arg(fmt.Sprint(c.ID)).Format("json"))
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (c *PostGetCmd) Run(g *Globals) error {
 }
 
 func (c *PostUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, "post", "update", fmt.Sprint(c.ID))
+	return execPassthrough(g, wpcli.New("post", "update").Arg(fmt.Sprint(c.ID)))
 }
 
 func (c *PostDeleteCmd) Run(g *Globals) error {
@@ -161,7 +161,7 @@ func (c *PostDeleteCmd) Run(g *Globals) error {
 	if c.Force {
 		builder.BoolFlag("force")
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -177,17 +177,17 @@ func (c *PostExistsCmd) Run(g *Globals) error {
 }
 
 func (c *PostMetaListCmd) Run(g *Globals) error {
-	return execPassthrough(g, "post", "meta", "list", fmt.Sprint(c.ID))
+	return execPassthrough(g, wpcli.New("post", "meta", "list").Arg(fmt.Sprint(c.ID)))
 }
 
 func (c *PostMetaGetCmd) Run(g *Globals) error {
-	return execPassthrough(g, "post", "meta", "get", fmt.Sprint(c.ID), c.Key)
+	return execPassthrough(g, wpcli.New("post", "meta", "get").Arg(fmt.Sprint(c.ID)).Arg(c.Key))
 }
 
 func (c *PostMetaUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, "post", "meta", "update", fmt.Sprint(c.ID), c.Key, c.Value)
+	return execPassthrough(g, wpcli.New("post", "meta", "update").Arg(fmt.Sprint(c.ID)).Arg(c.Key).ValueArg(c.Value))
 }
 
 func (c *PostMetaDeleteCmd) Run(g *Globals) error {
-	return execPassthrough(g, "post", "meta", "delete", fmt.Sprint(c.ID), c.Key)
+	return execPassthrough(g, wpcli.New("post", "meta", "delete").Arg(fmt.Sprint(c.ID)).Arg(c.Key))
 }

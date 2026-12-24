@@ -98,7 +98,7 @@ func (c *UserListCmd) Run(g *Globals) error {
 		}
 	}
 
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (c *UserCreateCmd) Run(g *Globals) error {
 	if c.Role != "" {
 		builder.Flag("role", c.Role)
 	}
-	result, err := rc.ExecWP(context.Background(), site, builder.Build(site.WPPath))
+	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (c *UserDeleteCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "delete").Arg(c.User).Build(site.WPPath))
+		wpcli.New("user", "delete").Arg(c.User))
 	if err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ func (c *UserGetCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "get").Arg(c.User).Format("json").Build(site.WPPath))
+		wpcli.New("user", "get").Arg(c.User).Format("json"))
 	if err != nil {
 		return err
 	}
@@ -208,7 +208,7 @@ func (c *UserUpdateCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "update").Arg(c.User).Build(site.WPPath))
+		wpcli.New("user", "update").Arg(c.User))
 	if err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func (c *UserSetRoleCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "set-role").Arg(c.User).Arg(c.Role).Build(site.WPPath))
+		wpcli.New("user", "set-role").Arg(c.User).Arg(c.Role))
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func (c *UserResetPasswordCmd) Run(g *Globals) error {
 	}
 
 	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "reset-password").Arg(c.User).Build(site.WPPath))
+		wpcli.New("user", "reset-password").Arg(c.User))
 	if err != nil {
 		return err
 	}
@@ -273,17 +273,17 @@ func (c *UserExistsCmd) Run(g *Globals) error {
 }
 
 func (c *UserMetaListCmd) Run(g *Globals) error {
-	return execPassthrough(g, "user", "meta", "list", c.User)
+	return execPassthrough(g, wpcli.New("user", "meta", "list").Arg(c.User))
 }
 
 func (c *UserMetaGetCmd) Run(g *Globals) error {
-	return execPassthrough(g, "user", "meta", "get", c.User, c.Key)
+	return execPassthrough(g, wpcli.New("user", "meta", "get").Arg(c.User).Arg(c.Key))
 }
 
 func (c *UserMetaUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, "user", "meta", "update", c.User, c.Key, c.Value)
+	return execPassthrough(g, wpcli.New("user", "meta", "update").Arg(c.User).Arg(c.Key).ValueArg(c.Value))
 }
 
 func (c *UserMetaDeleteCmd) Run(g *Globals) error {
-	return execPassthrough(g, "user", "meta", "delete", c.User, c.Key)
+	return execPassthrough(g, wpcli.New("user", "meta", "delete").Arg(c.User).Arg(c.Key))
 }

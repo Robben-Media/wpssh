@@ -25,7 +25,7 @@ func (c *EvalCmd) Run(g *Globals) error {
 		return err
 	}
 
-	cmd := wpcli.New("eval").Arg(c.Code).Build(site.WPPath)
+	cmd := wpcli.New("eval").Arg(c.Code)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err

@@ -91,11 +91,11 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 
 	steps := []struct {
 		label string
-		cmd   string
+		cmd   *wpcli.Command
 	}{
-		{"Updating core", wpcli.New("core", "update").Build(site.WPPath)},
-		{"Updating plugins", wpcli.New("plugin", "update").BoolFlag("all").Build(site.WPPath)},
-		{"Updating themes", wpcli.New("theme", "update").BoolFlag("all").Build(site.WPPath)},
+		{"Updating core", wpcli.New("core", "update")},
+		{"Updating plugins", wpcli.New("plugin", "update").BoolFlag("all")},
+		{"Updating themes", wpcli.New("theme", "update").BoolFlag("all")},
 	}
 
 	for _, step := range steps {
@@ -119,7 +119,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 		return err
 	}
 	bashCmd := fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
-	result, err := rc.ExecWP(ctx, site, bashCmd)
+	result, err := rc.ExecScript(ctx, site, bashCmd)
 	if err != nil {
 		fmt.Printf("  Cache clear error: %v\n", err)
 	} else if result.ExitCode != 0 {
@@ -199,7 +199,7 @@ func runScript(g *Globals, scriptName string, args []string, format func(string,
 		cmd = fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
 	}
 
-	result, err := rc.ExecWP(ctx, site, cmd)
+	result, err := rc.ExecScript(ctx, site, cmd)
 	if err != nil {
 		return fmt.Errorf("execute script: %w", err)
 	}

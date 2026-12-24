@@ -13,6 +13,7 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/registry"
 	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
+	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
 // RunContext wires together all the services needed to execute a wp-cli command.
@@ -100,17 +101,33 @@ func (rc *RunContext) ResolveSite() (*registry.Site, error) {
 	return rc.Registry.Get(alias)
 }
 
-// ExecWP executes a wp-cli command on a site and returns the result.
-func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, wpCmd string) (internalssh.ExecResult, error) {
+// ExecWP executes a wp-cli command on a site and returns the result. It sends
+// nothing when the site's host would change one of the command's values.
+// Verbose and dry-run output hide ValueArg values.
+func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, cmd *wpcli.Command) (internalssh.ExecResult, error) {
+	wpCmd, err := adapter.BuildCommand(site, cmd)
+	if err != nil {
+		return internalssh.ExecResult{}, err
+	}
+	return rc.exec(ctx, site, wpCmd, cmd.Display(site.WPPath))
+}
+
+// ExecScript executes a fixed shell script on a site and returns the result.
+func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, script string) (internalssh.ExecResult, error) {
+	return rc.exec(ctx, site, script, script)
+}
+
+// exec runs remoteCmd on a site. Verbose and dry-run output print shown.
+func (rc *RunContext) exec(ctx context.Context, site *registry.Site, remoteCmd, shown string) (internalssh.ExecResult, error) {
 	a := adapter.ForSite(site)
 	if rc.Globals.Verbose {
-		fmt.Fprintf(rc.Stderr, "[adapter: %s] %s\n", a.Name(), wpCmd)
+		fmt.Fprintf(rc.Stderr, "[adapter: %s] %s\n", a.Name(), shown)
 	}
 	if rc.Globals.DryRun {
-		fmt.Fprintf(rc.Stderr, "[dry-run] %s\n", wpCmd)
+		fmt.Fprintf(rc.Stderr, "[dry-run] %s\n", shown)
 		return internalssh.ExecResult{}, nil
 	}
-	return a.Exec(ctx, rc.SSHClient, site, wpCmd)
+	return a.Exec(ctx, rc.SSHClient, site, remoteCmd)
 }
 
 // ExecWPStream executes a wp-cli command on a site and copies its stdout to
