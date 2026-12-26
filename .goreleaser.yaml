@@ -56,4 +56,4 @@ brews:
     license: "MIT"
     test: |
       system "#{bin}/wpssh-mcp", "--version"
-      system "#{bin}/wpgo", "--version"
+      system "#{bin}/wpgo", "version"
