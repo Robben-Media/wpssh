@@ -54,8 +54,12 @@ func LockMetadata(paths ...string) (unlock func(), err error) {
 }
 
 // metadataDir returns the directory that SaveMetadata writes to for path, with
-// every link resolved.
+// every link resolved. It is absolute, so that one directory has one name.
 func metadataDir(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
 	target, err := filepath.EvalSymlinks(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return filepath.EvalSymlinks(filepath.Dir(path))

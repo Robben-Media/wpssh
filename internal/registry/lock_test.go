@@ -9,7 +9,8 @@ import (
 
 // TestLockMetadataKeepsOthersOut checks that a second lock waits for the first
 // when both reach the same file, directly, through a link to it, or through a
-// link to its directory, and that one call may name the same file twice.
+// link to its directory, or by a relative path, and that one call may name the
+// same file twice.
 func TestLockMetadataKeepsOthersOut(t *testing.T) {
 	root := t.TempDir()
 	for _, dir := range []string{"real", "other"} {
@@ -30,17 +31,31 @@ func TestLockMetadataKeepsOthersOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(root, "missing", "sites.json")
+	t.Chdir(root)
+	relative := filepath.Join("real", "sites.json")
 
 	for name, paths := range map[string][]string{
 		"the same file":       {file},
 		"a link to the file":  {fileLink},
 		"a link to its place": {filepath.Join(dirLink, "sites.json")},
-		"all of them":         {missing, filepath.Join(dirLink, "sites.json"), fileLink, file},
+		"a relative path":     {relative},
+		"all of them":         {missing, filepath.Join(dirLink, "sites.json"), fileLink, relative, file},
 	} {
 		t.Run(name, func(t *testing.T) {
-			unlock, err := LockMetadata(paths...)
-			if err != nil {
-				t.Fatal(err)
+			var unlock func()
+			first := make(chan error, 1)
+			go func() {
+				var err error
+				unlock, err = LockMetadata(paths...)
+				first <- err
+			}()
+			select {
+			case err := <-first:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("the lock waits for itself")
 			}
 			second := make(chan error, 1)
 			go func() {
