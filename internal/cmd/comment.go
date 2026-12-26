@@ -34,9 +34,9 @@ type (
 	CommentCreateCmd struct{}
 	CommentUpdateCmd struct {
 		ID        int     `arg:"" help:"Comment ID"`
-		Content   *string `help:"New text" name:"comment_content"`
-		Author    *string `help:"New author name" name:"comment_author"`
-		AuthorURL *string `help:"New author URL" name:"comment_author_url"`
+		Content   *string `help:"New text" name:"comment_content" env:"-"`
+		Author    *string `help:"New author name" name:"comment_author" env:"-"`
+		AuthorURL *string `help:"New author URL" name:"comment_author_url" env:"-"`
 	}
 )
 

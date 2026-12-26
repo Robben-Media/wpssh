@@ -39,11 +39,11 @@ type UserGetCmd struct {
 }
 type UserUpdateCmd struct {
 	User        string  `arg:"" help:"User ID or login"`
-	DisplayName *string `help:"New display name" name:"display_name"`
-	FirstName   *string `help:"New first name" name:"first_name"`
-	LastName    *string `help:"New last name" name:"last_name"`
-	Nickname    *string `help:"New nickname"`
-	URL         *string `help:"New website URL" name:"user_url"`
+	DisplayName *string `help:"New display name" name:"display_name" env:"-"`
+	FirstName   *string `help:"New first name" name:"first_name" env:"-"`
+	LastName    *string `help:"New last name" name:"last_name" env:"-"`
+	Nickname    *string `help:"New nickname" env:"-"`
+	URL         *string `help:"New website URL" name:"user_url" env:"-"`
 }
 type UserSetRoleCmd struct {
 	User string `arg:"" help:"User ID or login"`

@@ -30,10 +30,10 @@ type PostGetCmd struct {
 }
 type PostUpdateCmd struct {
 	ID          int     `arg:"" help:"Post ID"`
-	PostTitle   *string `help:"New title" name:"post_title"`
-	PostContent *string `help:"New content" name:"post_content"`
-	PostExcerpt *string `help:"New excerpt" name:"post_excerpt"`
-	PostName    *string `help:"New slug" name:"post_name"`
+	PostTitle   *string `help:"New title" name:"post_title" env:"-"`
+	PostContent *string `help:"New content" name:"post_content" env:"-"`
+	PostExcerpt *string `help:"New excerpt" name:"post_excerpt" env:"-"`
+	PostName    *string `help:"New slug" name:"post_name" env:"-"`
 }
 type PostDeleteCmd struct {
 	ID    int  `arg:"" help:"Post ID"`
