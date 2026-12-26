@@ -50,6 +50,32 @@ func TestUpdateCommandsSendTheChange(t *testing.T) {
 	}
 }
 
+// TestUserUpdateReportsAnUnknownUser checks that an update of a user that the
+// site does not have fails. wp-cli before 2.12 only warns about it.
+func TestUserUpdateReportsAnUnknownUser(t *testing.T) {
+	const warning = "Invalid user ID, email or login: 'demo'\n"
+	for name, tc := range map[string]struct {
+		answer remoteAnswer
+		fails  bool
+	}{
+		"old wp-cli":          {remoteAnswer{stderr: "Warning: " + warning}, true},
+		"old wp-cli in color": {remoteAnswer{stderr: "\x1b[33mWarning:\x1b[0m " + warning}, true},
+		"new wp-cli":          {remoteAnswer{stderr: "Warning: " + warning + "Error: No valid users found.\n", status: 1}, true},
+		"another warning":     {remoteAnswer{stdout: "Success: Updated user 5.\n", stderr: "Warning: Something else.\n"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return tc.answer })
+			out, _, err := runCLI(t, "-s", "site", "user", "update", "demo", "--first_name=x")
+			if (err != nil) != tc.fails || out != tc.answer.stdout {
+				t.Errorf("%q, %v; want failure %v", out, err, tc.fails)
+			}
+			if tc.fails && (err == nil || !strings.Contains(err.Error(), "Invalid user ID")) {
+				t.Errorf("%v does not name the unknown user", err)
+			}
+		})
+	}
+}
+
 // TestUpdateCommandsIgnoreTheEnvironment checks that a WPGO_ variable, empty or
 // not, neither adds a change to an update nor stands in for one.
 func TestUpdateCommandsIgnoreTheEnvironment(t *testing.T) {

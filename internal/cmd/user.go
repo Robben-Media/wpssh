@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/cache"
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
@@ -224,6 +225,10 @@ func (c *UserUpdateCmd) Run(g *Globals) error {
 	}
 	if result.ExitCode != 0 {
 		return fmt.Errorf("wp user update: %s", result.Stderr)
+	}
+	// wp-cli before 2.12 only warns about a user it cannot find, and exits 0.
+	if strings.Contains(result.Stderr, "Invalid user ID, email or login") {
+		return fmt.Errorf("nothing was changed: %s", strings.TrimSpace(result.Stderr))
 	}
 	rc.CacheInvalidate(site.Alias, []string{cache.CategoryUsers})
 	fmt.Fprint(rc.Stdout, result.Stdout)
