@@ -117,9 +117,11 @@ func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, cmd *wpcl
 	return rc.exec(ctx, site, wpCmd, cmd.Display(site.WPPath))
 }
 
-// ExecScript executes a fixed shell script on a site and returns the result.
+// ExecScript executes a fixed shell script in a site's WordPress path and
+// returns the result.
 func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, script string) (internalssh.ExecResult, error) {
-	return rc.exec(ctx, site, script, script)
+	remoteCmd := adapter.BuildScript(site, script)
+	return rc.exec(ctx, site, remoteCmd, remoteCmd)
 }
 
 // exec runs remoteCmd on a site. Verbose and dry-run output print shown.
