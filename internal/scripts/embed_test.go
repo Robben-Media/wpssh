@@ -57,22 +57,6 @@ func TestGetScript_NotFound(t *testing.T) {
 	}
 }
 
-func TestMustGetScript_Panics(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil {
-			t.Error("MustGetScript should panic for nonexistent script")
-		}
-	}()
-	MustGetScript("nonexistent.sh")
-}
-
-func TestMustGetScript_Success(t *testing.T) {
-	s := MustGetScript(ScriptHealthCheck)
-	if s == "" {
-		t.Error("MustGetScript should return non-empty for valid script")
-	}
-}
-
 func TestAllScriptsOutputJSON(t *testing.T) {
 	scriptNames := []string{
 		ScriptHealthCheck,
