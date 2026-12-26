@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
@@ -80,5 +82,46 @@ func TestSetupRunWithIO_NonInteractiveSavesConfig(t *testing.T) {
 	}
 	if cfg.DefaultFormat != "plain" {
 		t.Fatalf("DefaultFormat: got %q", cfg.DefaultFormat)
+	}
+}
+
+// TestSetupDryRunWritesNothing checks that a setup preview shows the new
+// values and leaves the saved config, or its absence, as it was.
+func TestSetupDryRunWritesNothing(t *testing.T) {
+	for _, saved := range []string{`{"default_site":"old-site","default_format":"table"}`, ""} {
+		t.Run("saved="+saved, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			for _, v := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
+				t.Setenv(v, "")
+			}
+			cfgPath := filepath.Join(home, ".config", "wpgo", "config.json")
+			if saved != "" {
+				if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(cfgPath, []byte(saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cmd := &SetupCmd{DefaultSite: "new-site", DefaultFormat: "json", NonInteractive: true}
+			var out bytes.Buffer
+			if err := cmd.runWithIO(&Globals{DryRun: true}, bytes.NewBuffer(nil), &out); err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(out.String(), "[dry-run]") || !strings.Contains(out.String(), "new-site") {
+				t.Errorf("preview = %q, want a [dry-run] line and the new site", out.String())
+			}
+			got, err := os.ReadFile(cfgPath)
+			if saved == "" {
+				if entries, _ := os.ReadDir(home); len(entries) != 0 {
+					t.Errorf("preview created %v in an empty home", entries)
+				}
+			} else if err != nil || string(got) != saved {
+				t.Errorf("config after preview = %q, %v; want it unchanged", got, err)
+			}
+		})
 	}
 }
