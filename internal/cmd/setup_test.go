@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -179,5 +180,33 @@ func TestSetupDefaultSitePrompt(t *testing.T) {
 				t.Errorf("the prompt does not show the saved alias:\n%s", out.String())
 			}
 		})
+	}
+}
+
+// TestSetupAnswersInJSON checks that setup prints one JSON value in JSON mode
+// for each of its three outcomes.
+func TestSetupAnswersInJSON(t *testing.T) {
+	fakeSite(t, "standard")
+	for _, tc := range []struct {
+		status string
+		flags  []string
+	}{
+		{"dry-run", []string{"--dry-run", "--default-site=site"}},
+		{"saved", []string{"--default-site=site"}},
+		{"unchanged", nil},
+	} {
+		out, _, err := runCLI(t, append([]string{"--json", "setup", "--non-interactive"}, tc.flags...)...)
+		var got struct {
+			Status, Path string
+			Config       struct {
+				DefaultSite string `json:"default_site"`
+			}
+		}
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%s: %q, %v; want JSON", tc.status, out, err)
+		}
+		if got.Status != tc.status || got.Path != configPath() || got.Config.DefaultSite != "site" {
+			t.Errorf("%s: %s, want that status, the path and the default site", tc.status, out)
+		}
 	}
 }

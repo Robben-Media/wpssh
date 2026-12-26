@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
+	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/safety"
 )
 
@@ -26,6 +27,14 @@ func (c *SetupCmd) Run(g *Globals) error {
 		return err
 	}
 	return c.runWithIO(g, os.Stdin, os.Stdout)
+}
+
+// setupResult is the JSON form of what setup did. Status is "saved",
+// "unchanged" or "dry-run".
+type setupResult struct {
+	Status string         `json:"status"`
+	Path   string         `json:"path"`
+	Config *config.Config `json:"config"`
 }
 
 func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
@@ -49,20 +58,34 @@ func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 	interactive := safety.IsTTY() && !c.NonInteractive && !g.Yes
 
 	if interactive {
-		interactiveChanged, err := runInteractiveSetup(cfg, in, out)
+		prompts := out
+		if g.JSON {
+			prompts = os.Stderr
+		}
+		interactiveChanged, err := runInteractiveSetup(cfg, in, prompts)
 		if err != nil {
 			return err
 		}
 		changed = changed || interactiveChanged
 	}
 
+	asJSON := func(status string) error {
+		return outfmt.NewWithWriter(true, false, g.Fields, out).Format(setupResult{status, cfgPath, cfg})
+	}
+
 	exists := fileExists(cfgPath)
 	if !changed && exists {
+		if g.JSON {
+			return asJSON("unchanged")
+		}
 		fmt.Fprintf(out, "No changes made. Existing config: %s\n", cfgPath)
 		return nil
 	}
 
 	if g.DryRun {
+		if g.JSON {
+			return asJSON("dry-run")
+		}
 		fmt.Fprintf(out, "[dry-run] Would save config: %s\n", cfgPath)
 		printSetupSummary(out, cfg)
 		return nil
@@ -72,6 +95,9 @@ func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 		return err
 	}
 
+	if g.JSON {
+		return asJSON("saved")
+	}
 	fmt.Fprintf(out, "Saved config: %s\n", cfgPath)
 	printSetupSummary(out, cfg)
 	return nil
