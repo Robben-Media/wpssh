@@ -9,9 +9,10 @@ type FilterOptions struct {
 }
 
 // FilterSites returns sites matching all specified filter criteria.
-// Empty filter fields are ignored (match all).
+// Empty filter fields are ignored (match all). No match gives an empty slice,
+// not nil, so that its JSON is a list too.
 func FilterSites(sites []*Site, opts FilterOptions, userGroups map[string][]string) []*Site {
-	var result []*Site
+	result := []*Site{}
 	for _, s := range sites {
 		if matchesFilter(s, opts, userGroups) {
 			result = append(result, s)

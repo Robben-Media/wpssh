@@ -472,3 +472,12 @@ func TestSavedStandardTypeIsKept(t *testing.T) {
 	hostType("standard")
 	refuses()
 }
+
+// TestSitesListWithoutAMatchIsAnEmptyList checks the JSON for a group that no
+// site is in.
+func TestSitesListWithoutAMatchIsAnEmptyList(t *testing.T) {
+	fakeSite(t, "standard")
+	if out, _, err := runCLI(t, "--json", "sites", "list", "--group=none"); err != nil || out != "[]\n" {
+		t.Errorf("sites list = %q, %v; want []", out, err)
+	}
+}
