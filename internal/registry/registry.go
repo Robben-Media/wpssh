@@ -3,10 +3,11 @@ package registry
 import (
 	"fmt"
 	"net"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/builtbyrobben/wpssh/internal/config"
 )
 
 const hostTypeStandard = "standard"
@@ -23,7 +24,7 @@ type Registry struct {
 type RegistryOptions struct {
 	// SSHConfigPath overrides the default ~/.ssh/config path.
 	SSHConfigPath string
-	// MetadataPath overrides the default ~/.config/wpgo/sites.json path.
+	// MetadataPath overrides the default path, config.Paths.SitesFile.
 	MetadataPath string
 	// UserGroups are user-defined groups from app config (group name → aliases).
 	UserGroups map[string][]string
@@ -50,7 +51,7 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 	// Load metadata overlay.
 	metaPath := opts.MetadataPath
 	if metaPath == "" {
-		metaPath = defaultMetadataPath()
+		metaPath = config.DefaultPaths().SitesFile()
 	}
 	meta, err := LoadMetadata(metaPath)
 	if err != nil {
@@ -194,12 +195,4 @@ func resolveCanonicalHost(hostname string, port int, skipDNS bool) string {
 		return net.JoinHostPort(hostname, portStr)
 	}
 	return net.JoinHostPort(ips[0], portStr)
-}
-
-func defaultMetadataPath() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
-	}
-	return home + "/.config/wpgo/sites.json"
 }
