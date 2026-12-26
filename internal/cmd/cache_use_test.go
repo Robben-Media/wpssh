@@ -220,6 +220,33 @@ func TestConfiguredLifetimeEndsACacheEntry(t *testing.T) {
 	}
 }
 
+// TestShorterLifetimeAppliesToStoredResults checks that a result stored before
+// the lifetime was shortened is used no longer than the new one allows.
+func TestShorterLifetimeAppliesToStoredResults(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		now       time.Duration
+		wantExecs int
+	}{
+		{"to zero", 0, 2},
+		{"to less than its age", time.Nanosecond, 2},
+		{"to more than its age", 30 * time.Minute, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "9.9.9\n", 0 })
+			for _, lifetime := range []time.Duration{time.Hour, tc.now} {
+				setConfig(t, "cache_ttls", map[string]any{"core": lifetime})
+				if out, _, err := runCLI(t, "-s", "site", "core", "version"); err != nil || out != "9.9.9\n" {
+					t.Fatalf("core version = %q, %v", out, err)
+				}
+			}
+			if got := len(execs()); got != tc.wantExecs {
+				t.Errorf("asked the site %d times, want %d", got, tc.wantExecs)
+			}
+		})
+	}
+}
+
 // TestDBQueryDropsStoredResults checks that a list read before a database
 // query is asked for again after it, also when the query failed part way.
 func TestDBQueryDropsStoredResults(t *testing.T) {

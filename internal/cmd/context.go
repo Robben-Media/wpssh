@@ -176,8 +176,9 @@ func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) stri
 	if err != nil || entry == nil {
 		return ""
 	}
-	// Check TTL expiry.
-	if time.Since(entry.FetchedAt) > time.Duration(entry.TTLSeconds)*time.Second {
+	// The cache ends an entry after the lifetime it was stored with. The
+	// configured one may have become shorter since then.
+	if time.Since(entry.FetchedAt) >= cacheTTL(rc.Config.CacheTTLs, entry.Category) {
 		return ""
 	}
 	if rc.Globals.Verbose {
