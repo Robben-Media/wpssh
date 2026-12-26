@@ -1,6 +1,8 @@
 package adapter
 
 import (
+	"net"
+
 	"github.com/builtbyrobben/wpssh/internal/config"
 	"github.com/builtbyrobben/wpssh/internal/registry"
 	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
@@ -31,8 +33,13 @@ func HostConfigs(cfg *config.Config, sites []*registry.Site) map[string]internal
 	return hosts
 }
 
+// hostLimit returns the config's limit for the site's host. An entry may name
+// the host with its port, or without one for every port.
 func hostLimit(cfg *config.Config, site *registry.Site) internalssh.HostConfig {
 	entry, ok := cfg.RateLimits[site.CanonicalHost]
+	if address, _, err := net.SplitHostPort(site.CanonicalHost); !ok && err == nil {
+		entry, ok = cfg.RateLimits[address]
+	}
 	if !ok {
 		entry = cfg.DefaultRateLimit
 	}

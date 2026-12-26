@@ -45,3 +45,25 @@ func TestHostConfigsPrecedence(t *testing.T) {
 		})
 	}
 }
+
+// TestHostConfigsMatchesAHostWithoutPort checks that an entry without a port,
+// as the built-in one is written, applies to its host on any port, and that
+// one with the port goes before it.
+func TestHostConfigsMatchesAHostWithoutPort(t *testing.T) {
+	defaults := config.DefaultConfig()
+	site := &registry.Site{Alias: "site", CanonicalHost: "192.0.2.10:2222"}
+	if got, want := HostConfigs(&defaults, []*registry.Site{site})[site.CanonicalHost], (internalssh.HostConfig{Delay: 3 * time.Second, MaxConns: 1}); got != want {
+		t.Errorf("built-in limit = %v, want %v", got, want)
+	}
+
+	defaults.RateLimits[site.CanonicalHost] = config.RateLimitEntry{Delay: time.Second, MaxConns: 2}
+	if got, want := HostConfigs(&defaults, []*registry.Site{site})[site.CanonicalHost], (internalssh.HostConfig{Delay: time.Second, MaxConns: 2}); got != want {
+		t.Errorf("limit with the port = %v, want %v", got, want)
+	}
+
+	six := &registry.Site{Alias: "six", CanonicalHost: "[2001:db8::1]:22"}
+	defaults.RateLimits["2001:db8::1"] = config.RateLimitEntry{Delay: 5 * time.Second, MaxConns: 1}
+	if got := HostConfigs(&defaults, []*registry.Site{six})[six.CanonicalHost]; got.Delay != 5*time.Second {
+		t.Errorf("IPv6 limit = %v, want the entry's 5s", got)
+	}
+}
