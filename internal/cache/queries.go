@@ -26,6 +26,10 @@ const (
 	createIdxExpiry   = `CREATE INDEX IF NOT EXISTS idx_cache_expiry ON cache_entries(fetched_at, ttl_seconds)`
 )
 
+// purgeOptionEntries removes the option lists that versions before this one
+// stored with their values. Nothing stores that category any more.
+const purgeOptionEntries = `DELETE FROM cache_entries WHERE category = 'options'`
+
 const queryGetEntry = `SELECT site_alias, cache_key, command, data, fetched_at, ttl_seconds, category
     FROM cache_entries
     WHERE site_alias = ? AND cache_key = ?

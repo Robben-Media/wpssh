@@ -44,6 +44,12 @@ func New(dbPath string) (*Cache, error) {
 		return nil, fmt.Errorf("set busy timeout: %w", err)
 	}
 
+	// Overwrite deleted rows, so purgeOptionEntries leaves no value in the file.
+	if _, err := db.Exec("PRAGMA secure_delete=ON"); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("set secure delete: %w", err)
+	}
+
 	c := &Cache{db: db}
 	if err := c.migrate(); err != nil {
 		db.Close()
@@ -71,6 +77,7 @@ func (c *Cache) migrate() error {
 		createSiteSnapshots,
 		createIdxCategory,
 		createIdxExpiry,
+		purgeOptionEntries,
 	}
 	for _, stmt := range stmts {
 		if _, err := c.db.Exec(stmt); err != nil {
