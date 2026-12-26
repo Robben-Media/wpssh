@@ -543,6 +543,22 @@ func TestUnreadableScriptAnswerIsAnError(t *testing.T) {
 	}
 }
 
+// TestLostConnectionShowsWhatTheSiteSaid checks the error of a script whose
+// connection closes without an exit status.
+func TestLostConnectionShowsWhatTheSiteSaid(t *testing.T) {
+	for _, argv := range scriptCommands {
+		t.Run(strings.Join(argv, " "), func(t *testing.T) {
+			sshSiteAnswering(t, "wpengine", func(command string) remoteAnswer {
+				return remoteAnswer{stderr: "demo: session closed\n", lost: strings.Contains(command, "bash -s")}
+			})
+			out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+			if err == nil || !strings.Contains(err.Error()+out, "demo: session closed") {
+				t.Errorf("err = %v, output %q; want what the site said", err, out)
+			}
+		})
+	}
+}
+
 // TestScriptPreviewsShowOnlyTheCommand checks that a dry run of the script
 // shortcuts prints no result, because there is none.
 func TestScriptPreviewsShowOnlyTheCommand(t *testing.T) {

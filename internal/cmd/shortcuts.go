@@ -145,9 +145,8 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	var cleared []cacheStep
 	if err == nil && result.ExitCode == 0 {
 		cleared, err = cacheSteps(extractJSON(result.Stdout))
-		err = withStderr(err, result)
 	}
-	done("cache", result, err)
+	done("cache", result, withStderr(err, result))
 	for _, step := range cleared {
 		if step.Status == "skipped" {
 			fmt.Fprintf(progress, "  SKIPPED: %s\n", step.Step)
@@ -246,7 +245,7 @@ func runScript(g *Globals, scriptName string, format func(string, *Globals) erro
 
 	result, err := rc.ExecScript(ctx, site, script)
 	if err != nil {
-		return fmt.Errorf("execute script: %w", err)
+		return fmt.Errorf("execute script: %w", withStderr(err, result))
 	}
 	if g.DryRun {
 		return nil

@@ -3,6 +3,7 @@ package cmd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -116,7 +117,7 @@ func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, cmd *wpcl
 func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, script string) (internalssh.ExecResult, error) {
 	a := adapter.ForSite(site)
 	remoteCmd := adapter.ScriptCommand(site)
-	shown := fmt.Sprintf("%s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", remoteCmd, script)
+	shown := remoteCmd + ", with this script on stdin:\n" + script
 	if rc.Globals.Verbose {
 		fmt.Fprintf(rc.Stderr, "[adapter: %s] %s\n", a.Name(), shown)
 	}
@@ -129,7 +130,7 @@ func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, scrip
 	// no command in it can read the rest of the script.
 	result, err := a.ExecStdin(ctx, rc.SSHClient, site, remoteCmd, strings.NewReader("{\n"+script+"\n} </dev/null\n"))
 	if err == nil && result.ExitCode == 0 && strings.TrimSpace(result.Stdout) == "" {
-		err = fmt.Errorf("the script gave no answer, so it may not have run: %q", strings.TrimSpace(result.Stderr))
+		err = errors.New("the script gave no answer, so it may not have run")
 	}
 	return result, err
 }

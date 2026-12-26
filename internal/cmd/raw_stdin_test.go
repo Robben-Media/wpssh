@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -44,6 +45,7 @@ func sshSiteReplying(t *testing.T, hostType string, reply func(command string) (
 type remoteAnswer struct {
 	stdout, stderr string
 	status         uint32
+	lost           bool // close the connection without an exit status
 }
 
 // sshSiteAnswering is sshSite with the full answer the server gives for each
@@ -112,6 +114,9 @@ func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remot
 							a := answer(e)
 							_, _ = ch.Write([]byte(a.stdout))
 							_, _ = ch.Stderr().Write([]byte(a.stderr))
+							if a.lost {
+								return
+							}
 							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{a.status}))
 							return
 						}
@@ -286,6 +291,31 @@ func TestRawDryRunLeavesStdin(t *testing.T) {
 			left, err := io.ReadAll(stdin)
 			if err != nil || string(left) != tt.stdin {
 				t.Fatalf("stdin left = %q, %v; want %q unread", left, err, tt.stdin)
+			}
+		})
+	}
+}
+
+// TestRawRefusesLineBreaksBehindTheGateway checks that raw sends no line break
+// to WP Engine, whose gateway does not pass on a command of several lines. It
+// still sends PHP in one line, and a quoted line break to another host.
+func TestRawRefusesLineBreaksBehindTheGateway(t *testing.T) {
+	for _, tc := range []struct {
+		hostType string
+		args     []string
+		sent     bool
+	}{
+		{"wpengine", []string{"option", "update", "blogdescription", "\"'one\ntwo'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1; // note\necho 2;'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1;\recho 2;'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1; echo 2;'\""}, true},
+		{"standard", []string{"eval", "'echo 1;\necho 2;'"}, true},
+	} {
+		t.Run(fmt.Sprintf("%s %q", tc.hostType, tc.args), func(t *testing.T) {
+			execs := sshSite(t, tc.hostType)
+			_, _, err := runCLI(t, append([]string{"-s", "site", "raw", "--"}, tc.args...)...)
+			if (err == nil) != tc.sent || (len(execs()) == 1) != tc.sent {
+				t.Errorf("err = %v, sent %+v; want sent = %v", err, execs(), tc.sent)
 			}
 		})
 	}
