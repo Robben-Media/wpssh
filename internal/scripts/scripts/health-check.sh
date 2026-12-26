@@ -11,7 +11,8 @@ json_escape() {
 }
 
 # count and list print what a wp command answered, or null when it failed or
-# answered something else, so that a failure does not look like "none".
+# answered something else, so that a failure does not look like "none". list only
+# checks that the answer starts with "[", not that it is a complete JSON array.
 count() {
     local out
     if out=$("$@" 2>/dev/null) && [[ $out =~ ^[0-9]+$ ]]; then
