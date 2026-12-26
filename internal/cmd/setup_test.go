@@ -158,3 +158,26 @@ func TestSetupRefusesIgnoredSelectors(t *testing.T) {
 		})
 	}
 }
+
+// TestSetupDefaultSitePrompt checks what an answer to the default site prompt
+// does to a saved alias: a blank one clears it, as the prompt says.
+func TestSetupDefaultSitePrompt(t *testing.T) {
+	for answer, want := range map[string]string{"": "", "other": "other", "site": "site"} {
+		t.Run("answer "+answer, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.DefaultSite = "site"
+			var out strings.Builder
+			// Yes to the site, the answer, then no to every other section.
+			changed, err := runInteractiveSetup(&cfg, strings.NewReader("y\n"+answer+"\nn\nn\nn\nn\n"), &out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.DefaultSite != want || changed != (want != "site") {
+				t.Errorf("default site = %q, changed %v; want %q\n%s", cfg.DefaultSite, changed, want, out.String())
+			}
+			if !strings.Contains(out.String(), "site, blank to clear") {
+				t.Errorf("the prompt does not show the saved alias:\n%s", out.String())
+			}
+		})
+	}
+}

@@ -88,7 +88,11 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 	if ok, err := p.yesNo("Configure default site alias?", cfg.DefaultSite == ""); err != nil {
 		return false, err
 	} else if ok {
-		val, err := p.input("Default site alias (blank to clear)", cfg.DefaultSite)
+		label := "Default site alias"
+		if cfg.DefaultSite != "" {
+			label += fmt.Sprintf(" (now %s, blank to clear)", cfg.DefaultSite)
+		}
+		val, err := p.input(label, "")
 		if err != nil {
 			return false, err
 		}
