@@ -202,6 +202,45 @@ func TestRelativePathStaysInTheLoginDirectory(t *testing.T) {
 	}
 }
 
+// TestUpdateAllDropsStoredResults checks that the lists read before update-all
+// are asked for again after it, also when a step failed.
+func TestUpdateAllDropsStoredResults(t *testing.T) {
+	reads := [][]string{{"plugin", "list"}, {"theme", "list"}, {"core", "version"}, {"core", "check-update"}}
+	for _, themes := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("themes exit %d", themes), func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+				if strings.Contains(command, "theme update") {
+					return "", themes
+				}
+				if strings.Contains(command, "bash -s") {
+					return cacheReport, 0
+				}
+				return "[]", 0
+			})
+			readAll := func() int {
+				t.Helper()
+				before := len(execs())
+				for _, argv := range reads {
+					if _, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return len(execs()) - before
+			}
+			readAll()
+			if got := readAll(); got != 0 {
+				t.Fatalf("a second read asked the site %d times, want 0", got)
+			}
+			if _, _, err := runCLI(t, "-s", "site", "--yes", "update-all"); (err != nil) != (themes != 0) {
+				t.Fatal(err)
+			}
+			if got := readAll(); got != len(reads) {
+				t.Errorf("after update-all %d of %d reads asked the site", got, len(reads))
+			}
+		})
+	}
+}
+
 // TestUpdateAllPreviewClaimsNothing checks that a dry run shows the commands
 // and does not report a step or the update as done.
 func TestUpdateAllPreviewClaimsNothing(t *testing.T) {

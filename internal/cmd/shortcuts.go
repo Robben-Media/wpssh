@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/builtbyrobben/wpssh/internal/cache"
 	"github.com/builtbyrobben/wpssh/internal/scripts"
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
@@ -115,6 +116,9 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 			fmt.Printf("  OK (%s)\n", result.Duration.Round(time.Millisecond))
 		}
 	}
+
+	// A failed step may still have updated something.
+	rc.CacheInvalidate(site.Alias, []string{cache.CategoryCore, cache.CategoryPlugins, cache.CategoryThemes, cache.CategorySnapshot})
 
 	// Clear cache after updates.
 	fmt.Println("Clearing cache...")
