@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/builtbyrobben/wpssh/internal/adapter"
@@ -109,11 +110,28 @@ func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, cmd *wpcl
 	return rc.exec(ctx, site, wpCmd, cmd.Display(site.WPPath))
 }
 
-// ExecScript executes a fixed shell script in a site's WordPress path and
-// returns the result.
+// ExecScript executes a shell script in a site's WordPress path and returns the
+// result. The script must print something: an empty answer is an error, because
+// a script that never ran looks the same.
 func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, script string) (internalssh.ExecResult, error) {
-	remoteCmd := adapter.BuildScript(site, script)
-	return rc.exec(ctx, site, remoteCmd, remoteCmd)
+	a := adapter.ForSite(site)
+	remoteCmd := adapter.ScriptCommand(site)
+	shown := fmt.Sprintf("%s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", remoteCmd, script)
+	if rc.Globals.Verbose {
+		fmt.Fprintf(rc.Stderr, "[adapter: %s] %s\n", a.Name(), shown)
+	}
+	if rc.Globals.DryRun {
+		fmt.Fprintf(rc.Stderr, "[dry-run] %s\n", shown)
+		return internalssh.ExecResult{}, nil
+	}
+	// bash reads a { } block to its end before it runs any of it, so a script
+	// that arrives in part runs nothing. The block's own stdin is empty, so that
+	// no command in it can read the rest of the script.
+	result, err := a.ExecStdin(ctx, rc.SSHClient, site, remoteCmd, strings.NewReader("{\n"+script+"\n} </dev/null\n"))
+	if err == nil && result.ExitCode == 0 && strings.TrimSpace(result.Stdout) == "" {
+		err = fmt.Errorf("the script gave no answer, so it may not have run: %q", strings.TrimSpace(result.Stderr))
+	}
+	return result, err
 }
 
 // exec runs remoteCmd on a site. Verbose and dry-run output print shown.

@@ -20,6 +20,13 @@ import (
 // arguments in FAILING, and first runs the bash code in STUB.
 func shellSite(t *testing.T, env ...string) (login string, calls func() string) {
 	t.Helper()
+	return shellSiteBehind(t, "standard", func(e remoteExec) remoteExec { return e }, env...)
+}
+
+// shellSiteBehind is shellSite for a host of hostType that runs what gateway
+// makes of each request.
+func shellSiteBehind(t *testing.T, hostType string, gateway func(remoteExec) remoteExec, env ...string) (login string, calls func() string) {
+	t.Helper()
 	login = t.TempDir()
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
@@ -27,16 +34,21 @@ func shellSite(t *testing.T, env ...string) (login string, calls func() string) 
 	if err := os.WriteFile(filepath.Join(bin, "wp"), []byte(wp), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sshSiteReplying(t, "standard", func(command string) (string, uint32) {
-		c := exec.Command("bash", "-c", command)
+	sshSiteRunning(t, hostType, func(e remoteExec) remoteAnswer {
+		e = gateway(e)
+		c := exec.Command("bash", "-c", e.command)
+		c.Stdin = strings.NewReader(e.stdin)
 		c.Dir = login
 		c.Env = []string{"PATH=" + bin + ":" + login + "/bin:/usr/bin:/bin", "HOME=" + login}
 		c.Env = append(c.Env, env...)
+		var stderr strings.Builder
+		c.Stderr = &stderr
 		out, err := c.Output()
+		answer := remoteAnswer{stdout: string(out), stderr: stderr.String()}
 		if err != nil {
-			return string(out), 1
+			answer.status = 1
 		}
-		return string(out), 0
+		return answer
 	})
 	return login, func() string {
 		b, err := os.ReadFile(log)
@@ -131,6 +143,9 @@ func TestUpdateAllReportsFailedSteps(t *testing.T) {
 			}
 			if strings.Contains(out, "Update complete.") {
 				t.Errorf("reported a complete update although %v failed", failing)
+			}
+			if only := len(failing) == 1 && failing[0] == "cache"; strings.Contains(err.Error(), "all updates ran") != only {
+				t.Errorf("err = %q; want it to say that the updates ran only when just the cache step failed", err)
 			}
 			for step := range steps {
 				if strings.Contains(err.Error(), step) != slices.Contains(failing, step) {
@@ -428,6 +443,100 @@ func TestCacheReportWithoutSuccessIsAnError(t *testing.T) {
 				})
 				if out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); (err == nil) != ok {
 					t.Errorf("printed %q, %v; want success = %v", out, err, ok)
+				}
+			})
+		}
+	}
+}
+
+// scriptCommands are the shortcuts that run a script on the site, in both forms.
+var scriptCommands = [][]string{
+	{"health"},
+	{"--json", "health"},
+	{"status"},
+	{"--json", "status"},
+	{"clear-cache"},
+	{"--json", "clear-cache"},
+	{"--yes", "update-all"},
+	{"--json", "--yes", "update-all"},
+}
+
+// TestScriptsPassTheGatewayWhole runs the real scripts behind a gateway that
+// does not pass on a command of several lines. WP Engine's gives bash an empty
+// heredoc: either the lines after the first are lost, or all are joined.
+func TestScriptsPassTheGatewayWhole(t *testing.T) {
+	for name, gateway := range map[string]func(command string) string{
+		"later lines lost": func(command string) string { first, _, _ := strings.Cut(command, "\n"); return first },
+		"lines joined":     func(command string) string { return strings.ReplaceAll(command, "\n", " ") },
+	} {
+		for _, argv := range scriptCommands {
+			t.Run(name+" "+strings.Join(argv, " "), func(t *testing.T) {
+				_, calls := shellSiteBehind(t, "wpengine", func(e remoteExec) remoteExec {
+					e.command = gateway(e.command)
+					return e
+				})
+				out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+				if err != nil || strings.TrimSpace(out) == "" {
+					t.Fatalf("printed %q, %v; want the script's result", out, err)
+				}
+				last := "rocket clean --confirm" // of cache-clear.sh
+				if name := argv[len(argv)-1]; name == "health" || name == "status" {
+					last = "eval echo phpversion();"
+				}
+				if !strings.Contains(calls(), last) {
+					t.Errorf("the script did not run to its end:\n%s", calls())
+				}
+			})
+		}
+	}
+}
+
+// TestCutScriptRunsNothing checks that a script that arrives in part runs none
+// of its commands and is an error.
+func TestCutScriptRunsNothing(t *testing.T) {
+	for _, argv := range [][]string{{"health"}, {"status"}, {"clear-cache"}} {
+		t.Run(argv[0], func(t *testing.T) {
+			ran := filepath.Join(t.TempDir(), "ran")
+			shellSiteBehind(t, "standard", func(e remoteExec) remoteExec {
+				e.stdin = e.stdin[:strings.LastIndex(e.stdin, "cat <<ENDJSON")]
+				return e
+			}, "STUB=touch "+ran)
+			if out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); err == nil {
+				t.Errorf("printed %q without an error", out)
+			}
+			if _, err := os.Stat(ran); err == nil {
+				t.Error("a wp command of the cut script ran")
+			}
+		})
+	}
+}
+
+// TestUnreadableScriptAnswerIsAnError checks that no script shortcut succeeds
+// when the site answers with nothing or with something else than a report, and
+// that the error comes with what the site said on stderr.
+func TestUnreadableScriptAnswerIsAnError(t *testing.T) {
+	for name, answer := range map[string]string{
+		"nothing":       "",
+		"a blank line":  "\n",
+		"other text":    "Welcome to the server\n",
+		"empty report":  "{}",
+		"half a report": `{"core_version":"7.1.5","plugin_count":`,
+		"wrong value":   `{"core_version":"7.1.5","plugin_count":"many"}`,
+	} {
+		for _, argv := range scriptCommands {
+			t.Run(strings.Join(argv, " ")+" "+name, func(t *testing.T) {
+				sshSiteAnswering(t, "wpengine", func(command string) remoteAnswer {
+					if strings.Contains(command, "bash -s") {
+						return remoteAnswer{stdout: answer, stderr: "bash: demo warning\n"}
+					}
+					return remoteAnswer{}
+				})
+				out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+				if err == nil {
+					t.Fatalf("printed %q without an error", out)
+				}
+				if !strings.Contains(err.Error()+out, "demo warning") {
+					t.Errorf("err = %v, output %q; want what the site said", err, out)
 				}
 			})
 		}

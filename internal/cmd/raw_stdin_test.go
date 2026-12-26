@@ -50,6 +50,12 @@ type remoteAnswer struct {
 // command.
 func sshSiteAnswering(t *testing.T, hostType string, answer func(command string) remoteAnswer) (execs func() []remoteExec) {
 	t.Helper()
+	return sshSiteRunning(t, hostType, func(e remoteExec) remoteAnswer { return answer(e.command) })
+}
+
+// sshSiteRunning is sshSiteAnswering with each command's stdin.
+func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remoteAnswer) (execs func() []remoteExec) {
+	t.Helper()
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -100,9 +106,10 @@ func sshSiteAnswering(t *testing.T, hostType string, answer func(command string)
 							_ = req.Reply(true, nil)
 							in, _ := io.ReadAll(ch)
 							mu.Lock()
-							got = append(got, remoteExec{payload.Command, string(in)})
+							e := remoteExec{payload.Command, string(in)}
+							got = append(got, e)
 							mu.Unlock()
-							a := answer(payload.Command)
+							a := answer(e)
 							_, _ = ch.Write([]byte(a.stdout))
 							_, _ = ch.Stderr().Write([]byte(a.stderr))
 							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{a.status}))
