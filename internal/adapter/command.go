@@ -26,5 +26,5 @@ func BuildCommand(site *registry.Site, cmd *wpcli.Command) (string, error) {
 // WordPress path, as BuildCommand does for a wp command. script must be fixed
 // text, because it is sent as it is.
 func BuildScript(site *registry.Site, script string) string {
-	return "cd " + remotePathExpr(site.WPPath) + " && " + script
+	return wpcli.InPath(site.WPPath) + script
 }

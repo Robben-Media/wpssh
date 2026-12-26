@@ -14,8 +14,8 @@ import (
 // shellSite is an sshSite whose server runs each command in bash, starting in
 // the login directory, with a stand-in `wp` that succeeds and logs the
 // directory it ran in. calls returns that log, one "directory: arguments" line
-// per run.
-func shellSite(t *testing.T) (login string, calls func() string) {
+// per run. env adds variables to the server's shell.
+func shellSite(t *testing.T, env ...string) (login string, calls func() string) {
 	t.Helper()
 	login = t.TempDir()
 	bin := t.TempDir()
@@ -28,6 +28,7 @@ func shellSite(t *testing.T) (login string, calls func() string) {
 		c := exec.Command("bash", "-c", command)
 		c.Dir = login
 		c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + login}
+		c.Env = append(c.Env, env...)
 		out, err := c.Output()
 		if err != nil {
 			return string(out), 1
@@ -153,5 +154,44 @@ func TestUpdateAllFailsWhenTheHostIsUnreachable(t *testing.T) {
 		return (&UpdateAllCmd{}).Run(&Globals{Site: "site", NoCache: true, Yes: true})
 	}); err == nil {
 		t.Error("update-all succeeded without reaching the host")
+	}
+}
+
+// TestRelativePathStaysInTheLoginDirectory checks that scripts and typed
+// commands resolve a relative WordPress path from the login directory, also
+// when the server's CDPATH has a directory of the same name elsewhere.
+func TestRelativePathStaysInTheLoginDirectory(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"health":      {"health"},
+		"status":      {"status"},
+		"clear-cache": {"clear-cache"},
+		"update-all":  {"--yes", "update-all"},
+		"typed":       {"plugin", "activate", "demo"},
+		"raw":         {"raw", "plugin", "list"},
+		"db export":   {"db", "export", "-"},
+	} {
+		for _, dir := range []string{"public_html", "sites/demo", "-"} {
+			t.Run(name+" in "+dir, func(t *testing.T) {
+				elsewhere := t.TempDir()
+				login, calls := shellSite(t, "CDPATH="+elsewhere, "OLDPWD="+elsewhere)
+				for _, parent := range []string{login, elsewhere} {
+					if err := os.MkdirAll(filepath.Join(parent, dir), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, _, err := runCLI(t, "-s", "site", "sites", "add", "site", "--wp-path="+dir); err != nil {
+					t.Fatal(err)
+				}
+				_, _, err := runCLI(t, append([]string{"-s", "site", "--no-cache"}, argv...)...)
+				for _, line := range strings.Split(strings.TrimSpace(calls()), "\n") {
+					if !strings.HasPrefix(line, filepath.Join(login, dir)+": ") {
+						t.Errorf("wp ran in another directory: %s", line)
+					}
+				}
+				if err != nil && name != "db export" { // the stand-in wp writes no dump
+					t.Error(err)
+				}
+			})
+		}
 	}
 }

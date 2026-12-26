@@ -163,6 +163,11 @@ func TestPathEscape(t *testing.T) {
 		{"~/sites/foo", "\"$HOME\"/'sites/foo'"},
 		{"/var/www/html", "'/var/www/html'"},
 		{"/home/user/my site", "'/home/user/my site'"},
+		{"/home/it's", "'/home/it'\\''s'"},
+		{"~/it's", "\"$HOME\"/'it'\\''s'"},
+		{"public_html", "'./public_html'"},
+		{"it's", "'./it'\\''s'"},
+		{"-", "'./-'"},
 	}
 
 	for _, tt := range tests {

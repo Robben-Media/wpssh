@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/builtbyrobben/wpssh/internal/registry"
@@ -94,23 +93,6 @@ func siteToClientConfig(site *registry.Site) internalssh.ClientConfig {
 		IdentityFile:   site.IdentityFile,
 		ConnectTimeout: 30 * time.Second,
 	}
-}
-
-// remotePathExpr returns a shell-safe remote path expression.
-// Leading ~/ is rewritten to "$HOME"/'…' so tilde expansion still works
-// after quoting. Absolute and other paths stay single-quoted.
-func remotePathExpr(path string) string {
-	if path == "~" {
-		return "\"$HOME\""
-	}
-	if strings.HasPrefix(path, "~/") {
-		rest := strings.TrimPrefix(path, "~/")
-		if rest == "" {
-			return "\"$HOME\""
-		}
-		return "\"$HOME\"/" + shellQuote(rest)
-	}
-	return shellQuote(path)
 }
 
 // shellQuote wraps a string in single quotes for safe shell usage.

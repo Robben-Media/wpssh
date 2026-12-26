@@ -81,9 +81,8 @@ func (c *Command) Display(wpPath string) string {
 func (c *Command) build(wpPath string, display bool) string {
 	var b strings.Builder
 
-	b.WriteString("cd ")
-	b.WriteString(pathEscape(wpPath))
-	b.WriteString(" && wp")
+	b.WriteString(InPath(wpPath))
+	b.WriteString("wp")
 
 	for _, p := range c.parts {
 		b.WriteByte(' ')
@@ -174,14 +173,25 @@ func (c *Command) CacheKey() string {
 	return strings.Join(parts, ":")
 }
 
+// InPath returns the shell text that goes in front of a remote command to run
+// it in wpPath, and not at all when that directory is missing.
+func InPath(wpPath string) string {
+	return "cd " + pathEscape(wpPath) + " && "
+}
+
 // pathEscape returns a shell-safe remote path expression.
 // Leading ~/ becomes "$HOME"/'…' so tilde expansion still works remotely.
+// A relative path gets a leading ./, because cd looks up any other one in the
+// remote CDPATH first and reads "-" as the previous directory.
 func pathEscape(path string) string {
 	if path == "~" || path == "~/" {
 		return "\"$HOME\""
 	}
 	if strings.HasPrefix(path, "~/") {
 		return "\"$HOME\"/" + shellEscape(strings.TrimPrefix(path, "~/"))
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "./" + path
 	}
 	return shellEscape(path)
 }
