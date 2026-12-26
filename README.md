@@ -86,6 +86,11 @@ wpgo sites add mysite --wp-path /var/www/html --host-type wpengine --add-group p
 # Remove metadata overlay
 wpgo sites remove mysite
 
+# Metadata is saved in $XDG_CONFIG_HOME/wpgo/sites.json. When that variable
+# names another directory, ~/.config/wpgo/sites.json counts too: each file adds
+# what the other leaves out, and a site they disagree about is refused until
+# `sites add` saves the right path or host type.
+
 # List site groups
 wpgo sites groups
 

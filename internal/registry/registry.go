@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"sort"
@@ -24,7 +25,7 @@ type Registry struct {
 type RegistryOptions struct {
 	// SSHConfigPath overrides the default ~/.ssh/config path.
 	SSHConfigPath string
-	// MetadataPath overrides the default path, config.Paths.SitesFile.
+	// MetadataPath overrides the default files, config.Paths.SitesFiles.
 	MetadataPath string
 	// UserGroups are user-defined groups from app config (group name → aliases).
 	UserGroups map[string][]string
@@ -48,14 +49,16 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 		return nil, fmt.Errorf("parse ssh config: %w", err)
 	}
 
-	// Load metadata overlay.
-	metaPath := opts.MetadataPath
-	if metaPath == "" {
-		metaPath = config.DefaultPaths().SitesFile()
+	// Load metadata overlays.
+	metaPaths := []string{opts.MetadataPath}
+	if opts.MetadataPath == "" {
+		metaPaths = config.DefaultPaths().SitesFiles()
 	}
-	meta, err := LoadMetadata(metaPath)
-	if err != nil {
-		return nil, fmt.Errorf("load metadata: %w", err)
+	metas := make([]*Metadata, len(metaPaths))
+	for i, path := range metaPaths {
+		if metas[i], err = LoadMetadata(path); err != nil {
+			return nil, fmt.Errorf("load metadata: %w", err)
+		}
 	}
 
 	// Build merged sites.
@@ -68,6 +71,7 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 		reg.userGroups = make(map[string][]string)
 	}
 
+	var conflicts []error
 	for _, entry := range entries {
 		if opts.OnlyAlias != "" && entry.Alias != opts.OnlyAlias {
 			continue
@@ -85,21 +89,24 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 		}
 
 		// Apply metadata overlay if present.
-		if overlay, ok := meta.Sites[entry.Alias]; ok {
-			if overlay.WPPath != "" {
-				site.WPPath = overlay.WPPath
-			}
-			if overlay.HostType != "" {
-				site.HostType = overlay.HostType
-			}
-			if len(overlay.Groups) > 0 {
-				site.Groups = overlay.Groups
-			}
-			if overlay.Tags != nil {
-				site.Tags = overlay.Tags
-			}
-			site.RateLimit = overlay.RateLimit.ToRateLimitConfig()
+		overlay, err := savedOverlay(entry.Alias, metaPaths, metas)
+		if err != nil {
+			conflicts = append(conflicts, err)
+			continue
 		}
+		if overlay.WPPath != "" {
+			site.WPPath = overlay.WPPath
+		}
+		if overlay.HostType != "" {
+			site.HostType = overlay.HostType
+		}
+		if len(overlay.Groups) > 0 {
+			site.Groups = overlay.Groups
+		}
+		if overlay.Tags != nil {
+			site.Tags = overlay.Tags
+		}
+		site.RateLimit = overlay.RateLimit.ToRateLimitConfig()
 
 		// Auto-detect host type from hostname patterns.
 		site.HostType = detectHostType(site)
@@ -108,6 +115,10 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 		site.CanonicalHost = resolveCanonicalHost(site.Hostname, site.Port, opts.SkipDNS)
 
 		reg.sites[entry.Alias] = site
+	}
+
+	if len(conflicts) > 0 {
+		return nil, errors.Join(conflicts...)
 	}
 
 	// Build sorted list.

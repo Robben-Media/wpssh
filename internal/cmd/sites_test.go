@@ -106,3 +106,109 @@ func TestSitesCommandsRefuseIgnoredSelectors(t *testing.T) {
 		}
 	})
 }
+
+// twoSitesFiles saves an overlay for the test site in each of the two files
+// that can hold one when XDG_CONFIG_HOME is not ~/.config, and returns their
+// paths: first the one there, then ~/.config/wpgo/sites.json.
+func twoSitesFiles(t *testing.T, xdg, home string) (files [2]string) {
+	t.Helper()
+	fakeSite(t, "standard")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	files = [2]string{
+		filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "wpgo", "sites.json"),
+		filepath.Join(os.Getenv("HOME"), ".config", "wpgo", "sites.json"),
+	}
+	for i, overlay := range []string{xdg, home} {
+		if err := os.MkdirAll(filepath.Dir(files[i]), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(files[i], []byte(`{"sites":{"site":`+overlay+`}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
+}
+
+// TestTwoSitesFilesCompleteEachOther checks that a setting saved in only one
+// of the two files applies, whichever file has it: the path a command runs in,
+// and the host type that decides which values it refuses.
+func TestTwoSitesFilesCompleteEachOther(t *testing.T) {
+	const placed, group = `{"wp_path":"~/staging","host_type":"wpengine"}`, `{"groups":["clients"]}`
+	for name, files := range map[string][2]string{
+		"settings in ~/.config": {group, placed},
+		"settings under XDG":    {placed, group},
+		"settings in both":      {placed, `{"wp_path":"~/staging","host_type":"wpengine","groups":["clients"]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			twoSitesFiles(t, files[0], files[1])
+			_, preview, err := runCLI(t, "-s", "site", "--dry-run", "plugin", "list")
+			if err != nil || !strings.Contains(preview, `cd "$HOME"/'staging' &&`) {
+				t.Errorf("command = %q, %v; want it to run in ~/staging", preview, err)
+			}
+			if _, preview, err := runCLI(t, "-s", "site", "--dry-run", "option", "update", "blogname", "My Site"); err == nil {
+				t.Errorf("sent a value that WP Engine changes: %q", preview)
+			}
+			if out, _, err := runCLI(t, "sites", "list", "--group=clients"); err != nil || !strings.Contains(out, "site ") {
+				t.Errorf("sites list --group = %q, %v; want the site", out, err)
+			}
+		})
+	}
+}
+
+// TestContradictingSitesFilesStopTheCommand checks that nothing runs when the
+// two files disagree about where or how to run it, that the error names both
+// values and files, and that saving the right value settles it.
+func TestContradictingSitesFilesStopTheCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name, xdg, home string
+		values          []string
+		settle          string // the sites add flag that settles it
+	}{
+		{"path", `{"wp_path":"~/live"}`, `{"wp_path":"~/staging"}`, []string{"~/live", "~/staging"}, "--wp-path=~/staging"},
+		{"host type", `{"host_type":"standard"}`, `{"host_type":"wpengine"}`, []string{"standard", "wpengine"}, "--host-type=wpengine"},
+		{"rate limit", `{"rate_limit":{"max_conns":2}}`, `{"rate_limit":{"max_conns":5}}`, []string{"2", "5"}, ""},
+		{"tag", `{"tags":{"env":"live"}}`, `{"tags":{"env":"staging"}}`, []string{"live", "staging"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := twoSitesFiles(t, tc.xdg, tc.home)
+			for _, argv := range [][]string{
+				{"-s", "site", "--dry-run", "plugin", "list"},
+				{"sites", "show", "site"},
+				{"sites", "list"},
+			} {
+				out, preview, err := runCLI(t, argv...)
+				if err == nil || out != "" || preview != "" {
+					t.Errorf("%v: printed %q %q, %v; want only an error", argv, out, preview, err)
+					continue
+				}
+				for _, want := range append(tc.values, files[0], files[1]) {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("%v: err = %q, want it to name %s", argv, err, want)
+					}
+				}
+			}
+			if tc.settle == "" {
+				return
+			}
+			if _, _, err := runCLI(t, "sites", "add", "site", tc.settle); err != nil {
+				t.Fatal(err)
+			}
+			_, value, _ := strings.Cut(tc.settle, "=")
+			if out, _, err := runCLI(t, "sites", "show", "site"); err != nil || !strings.Contains(out, value) {
+				t.Errorf("after sites add, sites show = %q, %v; want %s", out, err, value)
+			}
+		})
+	}
+}
+
+// TestSitesRemoveReachesBothFiles checks that a removed overlay does not keep
+// applying from the other file.
+func TestSitesRemoveReachesBothFiles(t *testing.T) {
+	twoSitesFiles(t, `{"groups":["clients"]}`, `{"wp_path":"~/staging"}`)
+	if _, _, err := runCLI(t, "sites", "remove", "site"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runCLI(t, "sites", "show", "site"); err != nil || strings.Contains(out, "staging") || strings.Contains(out, "clients") {
+		t.Errorf("sites show = %q, %v; want no saved settings", out, err)
+	}
+}

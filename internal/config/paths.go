@@ -5,6 +5,11 @@ import (
 	"path/filepath"
 )
 
+const (
+	appName      = "wpgo"
+	configSuffix = ".config"
+)
+
 // Paths holds XDG-compliant directory paths for wpgo.
 type Paths struct {
 	ConfigDir string // ~/.config/wpgo/
@@ -15,9 +20,9 @@ type Paths struct {
 // DefaultPaths returns XDG-compliant paths, respecting XDG_* environment variables.
 func DefaultPaths() Paths {
 	return Paths{
-		ConfigDir: xdgDir("XDG_CONFIG_HOME", ".config", "wpgo"),
-		CacheDir:  xdgDir("XDG_CACHE_HOME", ".cache", "wpgo"),
-		DataDir:   xdgDir("XDG_DATA_HOME", filepath.Join(".local", "share"), "wpgo"),
+		ConfigDir: xdgDir("XDG_CONFIG_HOME", configSuffix, appName),
+		CacheDir:  xdgDir("XDG_CACHE_HOME", ".cache", appName),
+		DataDir:   xdgDir("XDG_DATA_HOME", filepath.Join(".local", "share"), appName),
 	}
 }
 
@@ -41,6 +46,17 @@ func (p Paths) SitesFile() string {
 	return filepath.Join(p.ConfigDir, "sites.json")
 }
 
+// SitesFiles returns every file that can hold saved site metadata: SitesFile,
+// and ~/.config/wpgo/sites.json when XDG_CONFIG_HOME names another directory.
+// Earlier versions saved to the first and read only the second.
+func (p Paths) SitesFiles() []string {
+	files := []string{p.SitesFile()}
+	if old := filepath.Join(homeDir(), configSuffix, appName, "sites.json"); old != files[0] {
+		files = append(files, old)
+	}
+	return files
+}
+
 // CacheDB returns the path to the SQLite cache database.
 func (p Paths) CacheDB() string {
 	return filepath.Join(p.CacheDir, "cache.db")
@@ -50,9 +66,13 @@ func xdgDir(envVar, fallbackSuffix, appName string) string {
 	if dir := os.Getenv(envVar); dir != "" {
 		return filepath.Join(dir, appName)
 	}
+	return filepath.Join(homeDir(), fallbackSuffix, appName)
+}
+
+func homeDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		home = "."
+		return "."
 	}
-	return filepath.Join(home, fallbackSuffix, appName)
+	return home
 }

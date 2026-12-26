@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
@@ -196,39 +197,39 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 		}
 	}
 
-	meta, err := registry.LoadMetadata(paths.SitesFile())
-	if err != nil {
-		return err
-	}
-
-	overlay := meta.Sites[c.Alias]
-	if c.WPPath != "" {
-		overlay.WPPath = c.WPPath
-	}
-	if c.HostType != "" {
-		overlay.HostType = c.HostType
-	}
-	if c.AddGroup != "" {
-		// Add group if not already present.
-		found := false
-		for _, g := range overlay.Groups {
-			if g == c.AddGroup {
-				found = true
-				break
-			}
+	// Save to the first file, and to another one that also knows the site, so
+	// that the files do not come to disagree.
+	for i, path := range paths.SitesFiles() {
+		meta, err := registry.LoadMetadata(path)
+		if err != nil {
+			return err
 		}
-		if !found {
+		overlay, known := meta.Sites[c.Alias]
+		if i > 0 && !known {
+			continue
+		}
+		if c.WPPath != "" {
+			overlay.WPPath = c.WPPath
+		}
+		if c.HostType != "" {
+			overlay.HostType = c.HostType
+		}
+		if c.AddGroup != "" && !slices.Contains(overlay.Groups, c.AddGroup) {
 			overlay.Groups = append(overlay.Groups, c.AddGroup)
 		}
+		meta.Sites[c.Alias] = overlay
+
+		if globals.DryRun {
+			continue
+		}
+		if err := registry.SaveMetadata(meta, path); err != nil {
+			return err
+		}
 	}
-	meta.Sites[c.Alias] = overlay
 
 	if globals.DryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] would update metadata for %s\n", c.Alias)
 		return nil
-	}
-	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
-		return err
 	}
 	fmt.Printf("Updated metadata for %s\n", c.Alias)
 	return nil
@@ -242,24 +243,32 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
-	paths := config.DefaultPaths()
-	meta, err := registry.LoadMetadata(paths.SitesFile())
-	if err != nil {
-		return err
+	found := false
+	for _, path := range config.DefaultPaths().SitesFiles() {
+		meta, err := registry.LoadMetadata(path)
+		if err != nil {
+			return err
+		}
+		if _, ok := meta.Sites[c.Alias]; !ok {
+			continue
+		}
+		found = true
+		if globals.DryRun {
+			continue
+		}
+		delete(meta.Sites, c.Alias)
+		if err := registry.SaveMetadata(meta, path); err != nil {
+			return err
+		}
 	}
 
-	if _, ok := meta.Sites[c.Alias]; !ok {
+	if !found {
 		fmt.Printf("No metadata overlay found for %s\n", c.Alias)
 		return nil
 	}
-
 	if globals.DryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] would remove metadata for %s\n", c.Alias)
 		return nil
-	}
-	delete(meta.Sites, c.Alias)
-	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
-		return err
 	}
 	fmt.Printf("Removed metadata for %s\n", c.Alias)
 	return nil

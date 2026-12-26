@@ -2,8 +2,13 @@ package registry
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -50,12 +55,79 @@ func LoadMetadata(path string) (*Metadata, error) {
 	}
 	var m Metadata
 	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if m.Sites == nil {
 		m.Sites = map[string]SiteOverlay{}
 	}
 	return &m, nil
+}
+
+// savedOverlay returns what the metadata files in paths hold for alias, as one
+// overlay. Each file may add what another leaves out. It fails when two files
+// disagree, because either value could send a command to the wrong place.
+func savedOverlay(alias string, paths []string, metas []*Metadata) (SiteOverlay, error) {
+	var merged SiteOverlay
+	source := map[string]string{} // field → the file its value came from
+	var conflicts []string
+	// take reports whether the current file's value for field is new.
+	take := func(path, field, have, value string) bool {
+		if value == "" || value == have {
+			return false
+		}
+		if have != "" {
+			conflicts = append(conflicts, fmt.Sprintf("%s is %q in %s and %q in %s", field, have, source[field], value, path))
+			return false
+		}
+		source[field] = path
+		return true
+	}
+	number := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return strconv.Itoa(n)
+	}
+
+	for i, meta := range metas {
+		path, o := paths[i], meta.Sites[alias]
+		if take(path, "wp_path", merged.WPPath, o.WPPath) {
+			merged.WPPath = o.WPPath
+		}
+		if take(path, "host_type", merged.HostType, o.HostType) {
+			merged.HostType = o.HostType
+		}
+		for _, group := range o.Groups {
+			if !slices.Contains(merged.Groups, group) {
+				merged.Groups = append(merged.Groups, group)
+			}
+		}
+		for _, tag := range slices.Sorted(maps.Keys(o.Tags)) {
+			if merged.Tags == nil {
+				merged.Tags = map[string]string{}
+			}
+			if have, ok := merged.Tags[tag]; !ok || take(path, "tag "+tag, have, o.Tags[tag]) {
+				merged.Tags[tag] = o.Tags[tag]
+				source["tag "+tag] = path
+			}
+		}
+		if o.RateLimit != nil {
+			if merged.RateLimit == nil {
+				merged.RateLimit = &RateLimitOverlay{}
+			}
+			if take(path, "delay_ms", number(merged.RateLimit.DelayMs), number(o.RateLimit.DelayMs)) {
+				merged.RateLimit.DelayMs = o.RateLimit.DelayMs
+			}
+			if take(path, "max_conns", number(merged.RateLimit.MaxConns), number(o.RateLimit.MaxConns)) {
+				merged.RateLimit.MaxConns = o.RateLimit.MaxConns
+			}
+		}
+	}
+	if len(conflicts) > 0 {
+		return SiteOverlay{}, fmt.Errorf("site %q has two different settings: %s. Set the path or host type with `wpgo sites add %s`, which saves it in both files, or make the files agree by hand",
+			alias, strings.Join(conflicts, "; "), alias)
+	}
+	return merged, nil
 }
 
 // SaveMetadata writes sites.json to the given path using atomic write
