@@ -187,21 +187,16 @@ func (r *Registry) Len() int {
 	return len(r.sites)
 }
 
-// detectHostType auto-detects the host type from hostname patterns.
-// Returns the overlay host_type if explicitly set, otherwise auto-detects.
+// detectHostType returns the site's saved host type, or detects it from the
+// hostname when that is unset, "auto" or "standard". Both are compared in
+// lower case, as adapter.ForSite does.
 func detectHostType(site *Site) string {
-	// If explicitly set to something other than "auto" and "standard", respect it.
-	if site.HostType != "" && site.HostType != "auto" && site.HostType != hostTypeStandard {
-		return site.HostType
+	saved := strings.ToLower(strings.TrimSpace(site.HostType))
+	if saved != "" && saved != "auto" && saved != hostTypeStandard {
+		return saved
 	}
-
-	hostname := site.Hostname
-	if strings.HasSuffix(hostname, ".ssh.wpengine.net") {
+	if strings.HasSuffix(strings.ToLower(site.Hostname), ".ssh.wpengine.net") {
 		return "wpengine"
-	}
-	// cPanel on Prime VPS.
-	if hostname == "192.0.2.10" {
-		return hostTypeStandard
 	}
 	return hostTypeStandard
 }

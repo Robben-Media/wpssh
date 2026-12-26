@@ -414,3 +414,26 @@ func TestSitesJSONHoldsTheAskedFields(t *testing.T) {
 		}
 	}
 }
+
+// TestHostTypeIgnoresCase checks that sites list finds a WP Engine site in its
+// group and names its type, however the type or the hostname is spelled.
+func TestHostTypeIgnoresCase(t *testing.T) {
+	for name, tc := range map[string]struct{ hostType, hostname string }{
+		"saved type": {"WPEngine", "192.0.2.10"},
+		"hostname":   {"auto", "MYSITE.SSH.WPENGINE.NET"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeSite(t, tc.hostType)
+			config := "Host site\n  HostName " + tc.hostname + "\n  User u\n"
+			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "config"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if out, _, err := runCLI(t, "sites", "list", "--group=wpengine"); err != nil || !regexp.MustCompile(`(?m)^site .* wpengine `).MatchString(out) {
+				t.Errorf("sites list --group=wpengine = %q, %v; want the site", out, err)
+			}
+			if _, preview, err := runCLI(t, "-s", "site", "--dry-run", "option", "update", "blogname", "My Site"); err == nil {
+				t.Errorf("sent a value that WP Engine changes: %q", preview)
+			}
+		})
+	}
+}

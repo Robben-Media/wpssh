@@ -509,6 +509,16 @@ func TestDetectHostType(t *testing.T) {
 			expected: "standard",
 		},
 		{
+			name:     "wpengine hostname in upper case",
+			site:     &Site{Hostname: "MYSITE.SSH.WPENGINE.NET"},
+			expected: "wpengine",
+		},
+		{
+			name:     "explicit wpengine in mixed case",
+			site:     &Site{Hostname: "1.2.3.4", HostType: "WPEngine"},
+			expected: "wpengine",
+		},
+		{
 			name:     "auto detect mode",
 			site:     &Site{Hostname: "test.ssh.wpengine.net", HostType: "auto"},
 			expected: "wpengine",
