@@ -459,6 +459,17 @@ func TestMatchGroup_BuiltinWPEngine(t *testing.T) {
 	}
 }
 
+func TestMatchGroup_BuiltinWPEngineIgnoresCase(t *testing.T) {
+	for _, site := range []*Site{
+		{Hostname: "DEMO.SSH.WPENGINE.NET", HostType: "standard"},
+		{Hostname: "192.0.2.20", HostType: "WPEngine"},
+	} {
+		if !MatchGroup(site, "wpengine", nil) {
+			t.Errorf("%s with type %s is missing from the wpengine group", site.Hostname, site.HostType)
+		}
+	}
+}
+
 func TestMatchGroup_UserDefined(t *testing.T) {
 	site := &Site{Alias: "mysite"}
 	userGroups := map[string][]string{
