@@ -299,3 +299,65 @@ func TestSitesFilesThatAreOneFile(t *testing.T) {
 		t.Errorf("saved after remove: %s, %v", b, err)
 	}
 }
+
+// TestSitesFileBehindABrokenLinkStopsTheCommand checks that a sites.json whose
+// link leads nowhere for now is not taken for a site without settings: nothing
+// is saved, no command is sent to the default path, and the settings apply
+// again once the target is back.
+func TestSitesFileBehindABrokenLinkStopsTheCommand(t *testing.T) {
+	const placed, group = `{"wp_path":"~/staging","host_type":"wpengine"}`, `{"groups":["clients"]}`
+	commands := map[string][]string{
+		"add":     {"sites", "add", "site", "--add-group=other"},
+		"remove":  {"sites", "remove", "site"},
+		"preview": {"-s", "site", "--dry-run", "plugin", "update", "akismet"},
+	}
+	for name, argv := range commands {
+		for linked, where := range []string{"XDG", "~/.config"} {
+			for _, part := range []string{"file", "folder"} {
+				t.Run(name+" with a broken "+part+" link in "+where, func(t *testing.T) {
+					saved := [2]string{group, group}
+					saved[linked] = placed
+					files := twoSitesFiles(t, saved[0], saved[1])
+					link := files[linked]
+					if part == "folder" {
+						link = filepath.Dir(link)
+					}
+					target := filepath.Join(t.TempDir(), "target")
+					away := target + ".away"
+					if err := os.Rename(link, away); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, link); err != nil {
+						t.Fatal(err)
+					}
+					other := files[1-linked]
+					before, err := os.ReadFile(other)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					out, preview, err := runCLI(t, argv...)
+					if err == nil || out != "" || strings.Contains(preview, "public_html") {
+						t.Errorf("printed %q and %q, %v; want only an error", out, preview, err)
+					} else if !strings.Contains(err.Error(), link) {
+						t.Errorf("err = %q, want it to name %s", err, link)
+					}
+					if after, err := os.ReadFile(other); err != nil || string(after) != string(before) {
+						t.Errorf("%s = %s, %v; want it unchanged", other, after, err)
+					}
+					if to, err := os.Readlink(link); err != nil || to != target {
+						t.Fatalf("link = %q, %v; want it unchanged", to, err)
+					}
+
+					if err := os.Rename(away, target); err != nil {
+						t.Fatal(err)
+					}
+					_, preview, err = runCLI(t, "-s", "site", "--dry-run", "-v", "plugin", "update", "akismet")
+					if err != nil || !strings.Contains(preview, "'staging'") || !strings.Contains(preview, "[adapter: wpengine]") {
+						t.Errorf("next command = %q, %v; want ~/staging on WP Engine", preview, err)
+					}
+				})
+			}
+		}
+	}
+}

@@ -45,11 +45,16 @@ func (r *RateLimitOverlay) ToRateLimitConfig() *RateLimitConfig {
 }
 
 // LoadMetadata reads sites.json from the given path. Returns an empty Metadata
-// if the file does not exist.
+// if the file does not exist. A link that leads nowhere is an error: its target
+// may only be away for now, and without the saved path and host type a command
+// would go to the wrong place.
 func LoadMetadata(path string) (*Metadata, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if err := checkLinks(path); err != nil {
+				return nil, err
+			}
 			return &Metadata{Sites: map[string]SiteOverlay{}}, nil
 		}
 		return nil, err
@@ -62,6 +67,24 @@ func LoadMetadata(path string) (*Metadata, error) {
 		m.Sites = map[string]SiteOverlay{}
 	}
 	return &m, nil
+}
+
+// checkLinks fails when path, or a directory on the way to it, is a link whose
+// target cannot be found. Such a path looks missing but may hold a file.
+func checkLinks(path string) error {
+	for p := path; ; p = filepath.Dir(p) {
+		_, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) && p != filepath.Dir(p) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(p); err != nil {
+			return fmt.Errorf("%s is a link and its target cannot be reached. Bring the target back, or remove the link if it is no longer needed: %w", p, err)
+		}
+		return nil
+	}
 }
 
 // savedOverlay returns what the metadata files in paths hold for alias, as one
@@ -195,6 +218,8 @@ func (s *stagedFile) stage(m *Metadata) error {
 	// Replace the file a link points to, not the link.
 	if target, err := filepath.EvalSymlinks(s.path); err == nil {
 		s.path = target
+	} else if err := checkLinks(s.path); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err

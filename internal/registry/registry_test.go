@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -666,6 +667,40 @@ func findEntry(entries []SSHEntry, alias string) *SSHEntry {
 		}
 	}
 	return nil
+}
+
+// TestSaveMetadataKeepsABrokenLink checks that a file whose link leads nowhere
+// for now stops the save before any file is replaced, wherever it comes in the
+// list, and that the link stays.
+func TestSaveMetadataKeepsABrokenLink(t *testing.T) {
+	const old = `{"sites":{}}`
+	content := &Metadata{Sites: map[string]SiteOverlay{"site": {WPPath: "~/live"}}}
+	for name, linkFirst := range map[string]bool{"link first": true, "link last": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file, link := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+			if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(dir, "missing"), link); err != nil {
+				t.Fatal(err)
+			}
+			save := []MetadataFile{{file, content}, {link, content}}
+			if linkFirst {
+				slices.Reverse(save)
+			}
+			err := SaveMetadata(save...)
+			if err == nil || !strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), link) {
+				t.Errorf("err = %v, want it to say that nothing changed and name %s", err, link)
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != old {
+				t.Errorf("%s = %s, %v; want its old content", file, got, err)
+			}
+			if _, err := os.Readlink(link); err != nil {
+				t.Errorf("the link is gone: %v", err)
+			}
+		})
+	}
 }
 
 // TestSaveMetadataPutsFilesBack checks the case that staging cannot foresee:
