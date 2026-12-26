@@ -53,15 +53,10 @@ func (r *Report) HasFailures() bool {
 func (r *Report) WriteTable(w io.Writer) {
 	// Calculate column widths.
 	maxSite := len("SITE")
-	maxDetail := len("DETAILS")
 	for _, res := range r.Results {
 		alias := res.Site.Alias
 		if len(alias) > maxSite {
 			maxSite = len(alias)
-		}
-		detail := truncate(res.Detail, 60)
-		if len(detail) > maxDetail {
-			maxDetail = len(detail)
 		}
 	}
 
