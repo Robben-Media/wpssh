@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +59,28 @@ func sshSiteAnswering(t *testing.T, hostType string, answer func(command string)
 // sshSiteRunning is sshSiteAnswering with each command's stdin.
 func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remoteAnswer) (execs func() []remoteExec) {
 	t.Helper()
+	var mu sync.Mutex
+	var got []remoteExec
+	sshSiteServing(t, hostType, func(command string, stdin io.Reader) remoteAnswer {
+		in, _ := io.ReadAll(stdin)
+		e := remoteExec{command, string(in)}
+		mu.Lock()
+		got = append(got, e)
+		mu.Unlock()
+		return answer(e)
+	})
+	return func() []remoteExec {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+}
+
+// sshSiteServing registers the site that sshSite describes. Its server answers
+// each command with answer, which reads as much of the command's stdin as it
+// wants.
+func sshSiteServing(t *testing.T, hostType string, answer func(command string, stdin io.Reader) remoteAnswer) {
+	t.Helper()
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -76,8 +99,6 @@ func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remot
 	}
 	t.Cleanup(func() { listener.Close() })
 
-	var mu sync.Mutex
-	var got []remoteExec
 	go func() {
 		for {
 			nc, err := listener.Accept()
@@ -106,12 +127,7 @@ func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remot
 							var payload struct{ Command string }
 							_ = ssh.Unmarshal(req.Payload, &payload)
 							_ = req.Reply(true, nil)
-							in, _ := io.ReadAll(ch)
-							mu.Lock()
-							e := remoteExec{payload.Command, string(in)}
-							got = append(got, e)
-							mu.Unlock()
-							a := answer(e)
+							a := answer(payload.Command, ch)
 							_, _ = ch.Write([]byte(a.stdout))
 							_, _ = ch.Stderr().Write([]byte(a.stderr))
 							if a.lost {
@@ -151,12 +167,6 @@ func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remot
 		t.Fatal(err)
 	}
 	t.Setenv("SSH_AUTH_SOCK", "")
-
-	return func() []remoteExec {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]remoteExec(nil), got...)
-	}
 }
 
 // pipeWith returns the read end of an OS pipe holding content, closed for

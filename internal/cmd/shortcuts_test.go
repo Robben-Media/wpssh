@@ -559,6 +559,23 @@ func TestLostConnectionShowsWhatTheSiteSaid(t *testing.T) {
 	}
 }
 
+// TestSiteThatReadsNoScriptShowsWhatItSaid checks the error of a script that
+// the site answers with exit 0 before it reads any of it. The client then sees
+// either a closed connection or an empty answer.
+func TestSiteThatReadsNoScriptShowsWhatItSaid(t *testing.T) {
+	for _, argv := range scriptCommands {
+		t.Run(strings.Join(argv, " "), func(t *testing.T) {
+			sshSiteServing(t, "wpengine", func(string, io.Reader) remoteAnswer {
+				return remoteAnswer{stderr: "demo: no shell here\n"}
+			})
+			out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+			if err == nil || !strings.Contains(err.Error()+out, "demo: no shell here") {
+				t.Errorf("err = %v, output %q; want what the site said", err, out)
+			}
+		})
+	}
+}
+
 // TestScriptPreviewsShowOnlyTheCommand checks that a dry run of the script
 // shortcuts prints no result, because there is none.
 func TestScriptPreviewsShowOnlyTheCommand(t *testing.T) {
