@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -359,5 +362,32 @@ func TestSitesFileBehindABrokenLinkStopsTheCommand(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestSitesGroupsListsEveryGroup checks that a group from setup is listed with
+// its members, next to the built-in ones and those from site metadata.
+func TestSitesGroupsListsEveryGroup(t *testing.T) {
+	fakeSite(t, "standard")
+	setConfig(t, "groups", map[string]any{"mine": map[string]any{"aliases": []string{"site"}}, "empty": map[string]any{}})
+	if _, _, err := runCLI(t, "sites", "add", "site", "--add-group=clients"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := runCLI(t, "--json", "sites", "groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counts map[string]int
+	if err := json.Unmarshal([]byte(out), &counts); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := map[string]int{"all": 1, "clients": 1, "empty": 0, "mine": 1, "prime-vps": 1, "wpengine": 0}
+	if !maps.Equal(counts, want) {
+		t.Errorf("groups = %v, want %v", counts, want)
+	}
+
+	if out, _, err := runCLI(t, "sites", "groups"); err != nil || !regexp.MustCompile(`(?m)^mine +1$`).MatchString(out) {
+		t.Errorf("table = %q, %v; want the group mine with 1 site", out, err)
 	}
 }

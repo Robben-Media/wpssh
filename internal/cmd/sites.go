@@ -145,21 +145,10 @@ func (c *SitesGroupsCmd) Run(globals *Globals) error {
 		return err
 	}
 
-	// Collect all group names: built-in + from site metadata.
-	groupCounts := make(map[string]int)
-	for _, g := range registry.BuiltinGroups() {
-		groupCounts[g.Name] = 0
-	}
-	for _, site := range reg.List() {
-		for _, g := range site.Groups {
-			groupCounts[g] = 0
-		}
-	}
-
-	// Count members per group.
-	for name := range groupCounts {
-		members := reg.Filter(registry.FilterOptions{Group: name})
-		groupCounts[name] = len(members)
+	names := reg.GroupNames()
+	groupCounts := make(map[string]int, len(names))
+	for _, name := range names {
+		groupCounts[name] = len(reg.Filter(registry.FilterOptions{Group: name}))
 	}
 
 	if globals.JSON {
@@ -173,8 +162,8 @@ func (c *SitesGroupsCmd) Run(globals *Globals) error {
 
 	fmt.Printf("%-20s %s\n", "GROUP", "SITES")
 	fmt.Printf("%-20s %s\n", "-----", "-----")
-	for name, count := range groupCounts {
-		fmt.Printf("%-20s %d\n", name, count)
+	for _, name := range names {
+		fmt.Printf("%-20s %d\n", name, groupCounts[name])
 	}
 	return nil
 }

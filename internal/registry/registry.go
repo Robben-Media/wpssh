@@ -3,7 +3,9 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -151,6 +153,24 @@ func (r *Registry) List() []*Site {
 // Filter returns sites matching the given group and/or tag.
 func (r *Registry) Filter(opts FilterOptions) []*Site {
 	return FilterSites(r.sorted, opts, r.userGroups)
+}
+
+// GroupNames returns the name of every group that Filter knows, sorted:
+// built-in, user-defined and named by a site's metadata.
+func (r *Registry) GroupNames() []string {
+	names := map[string]bool{}
+	for _, g := range BuiltinGroups() {
+		names[g.Name] = true
+	}
+	for name := range r.userGroups {
+		names[name] = true
+	}
+	for _, site := range r.sorted {
+		for _, name := range site.Groups {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 // CanonicalHostMap returns a map of alias → resolved IP:port.
