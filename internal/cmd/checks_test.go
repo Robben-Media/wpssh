@@ -66,10 +66,15 @@ func TestDryRunChecksGiveNoAnswer(t *testing.T) {
 // answer is an error, and that exit status 1 with harmless output is still
 // "no". wp-cli also exits 1 for most errors and prints them after "Error:".
 func TestChecksReportFailuresAsErrors(t *testing.T) {
+	// wp-cli colors the label of an error when its config asks for color.
+	inColor := func(stderr string) string {
+		return strings.ReplaceAll(stderr, "Error:", "\x1b[31;1mError:\x1b[0m")
+	}
 	failures := map[string]remoteAnswer{
 		"wp missing":         {stderr: "bash: line 1: wp: command not found\n", status: 127},
 		"PHP crash":          {stderr: "PHP Fatal error:  Allowed memory size exhausted\n", status: 255},
 		"database down":      {stderr: "Error: Error establishing a database connection.\n", status: 1},
+		"the same in color":  {stderr: inColor("Error: Error establishing a database connection.\n"), status: 1},
 		"path missing, bash": {stderr: "bash: line 1: cd: /srv/none: No such file or directory\n", status: 1},
 		"path missing, zsh":  {stderr: "zsh:cd:1: no such file or directory: /srv/none\n", status: 1},
 	}
@@ -103,9 +108,11 @@ func TestChecksReportFailuresAsErrors(t *testing.T) {
 		{checkCases[7], "Error: Role with ID 'demo' does not exist.\n"},
 	} {
 		t.Run(tc.check.name()+" answered by an error", func(t *testing.T) {
-			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: tc.stderr, status: 1} })
-			if out, _, err := runCLI(t, tc.check.on()...); err != nil || out != tc.check.no+"\n" {
-				t.Errorf("%q, %v; want %q", out, err, tc.check.no)
+			for _, stderr := range []string{tc.stderr, inColor(tc.stderr)} {
+				sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: stderr, status: 1} })
+				if out, _, err := runCLI(t, tc.check.on()...); err != nil || out != tc.check.no+"\n" {
+					t.Errorf("%q, %v; want %q for %q", out, err, tc.check.no, stderr)
+				}
 			}
 		})
 	}
@@ -121,9 +128,11 @@ func TestChecksReportFailuresAsErrors(t *testing.T) {
 		{checkCases[0], "Error: demo.php: this does not seem to be a WordPress installation\n"},
 	} {
 		t.Run(tc.check.name()+" stopped by another error", func(t *testing.T) {
-			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: tc.stderr, status: 1} })
-			if out, _, err := runCLI(t, tc.check.on()...); err == nil || out != "" {
-				t.Errorf("%q, %v; want only an error for %q", out, err, tc.stderr)
+			for _, stderr := range []string{tc.stderr, inColor(tc.stderr)} {
+				sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: stderr, status: 1} })
+				if out, _, err := runCLI(t, tc.check.on()...); err == nil || out != "" {
+					t.Errorf("%q, %v; want only an error for %q", out, err, stderr)
+				}
 			}
 		})
 	}

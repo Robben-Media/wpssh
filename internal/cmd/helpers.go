@@ -91,6 +91,10 @@ type checkAnswer struct {
 // when it stops with exit status 1.
 var errorLine = regexp.MustCompile(`^(Error:|\S*sh:.*\bcd:)`)
 
+// colorCode matches the codes that wp-cli puts around the label of a message
+// when its config asks for color, also without a terminal.
+var colorCode = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
 // noErrors holds the wp-cli errors that are the answer "no" to a check, as
 // whole lines. %s stands for the check's target.
 var noErrors = map[string]string{
@@ -105,7 +109,7 @@ func answersNo(name, target string, result internalssh.ExecResult) bool {
 		return false
 	}
 	no := strings.ReplaceAll(noErrors[name], "%s", target)
-	for line := range strings.Lines(result.Stderr) {
+	for line := range strings.Lines(colorCode.ReplaceAllString(result.Stderr, "")) {
 		if line = strings.TrimRight(line, "\r\n"); line != no && errorLine.MatchString(line) {
 			return false
 		}

@@ -364,6 +364,8 @@ func TestFailedPluginCheckIsAFailedCacheStep(t *testing.T) {
 				"crash":         {"exit 255", true},
 				"wp missing":    {"exit 127", true},
 				"database down": {"echo 'Error: Error establishing a database connection.' >&2; exit 1", true},
+				"in color":      {`printf '\033[31;1mError:\033[0m Error establishing a database connection.\n' >&2; exit 1`, true},
+				"second line":   {`printf 'PHP Notice:  Something\n\033[31;1mError:\033[0m Error establishing a database connection.\n' >&2; exit 1`, true},
 			} {
 				t.Run(plugin+" "+name+" in "+argv[len(argv)-1], func(t *testing.T) {
 					shellSite(t, `STUB=case "$*" in "plugin is-active `+plugin+`") `+tc.answer+`;; esac`)
