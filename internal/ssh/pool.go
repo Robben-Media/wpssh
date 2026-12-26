@@ -278,9 +278,18 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 	}
 
 	// Try SSH agent. It signs during the handshake below, so its connection
-	// stays open until dial returns.
-	if ag, agentConn, err := agentClient(); err == nil && ag != nil {
+	// stays open until dial returns. It has the same limits as the server, because
+	// an agent can wait for someone to confirm.
+	limit := func(conn net.Conn) {
+		if cfg.ConnectTimeout > 0 {
+			_ = conn.SetDeadline(time.Now().Add(cfg.ConnectTimeout))
+		}
+	}
+	ag, agentConn, err := agentClient()
+	if err == nil && ag != nil {
 		defer agentConn.Close()
+		defer context.AfterFunc(ctx, func() { agentConn.Close() })()
+		limit(agentConn)
 		if signers, err := ag.Signers(); err == nil && len(signers) > 0 {
 			authMethods = append(authMethods, ssh.PublicKeys(signers...))
 		}
@@ -316,9 +325,10 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 	}
 
 	// NewClientConn takes no context and ignores sshCfg.Timeout, so bound the
-	// handshake through the connection itself.
-	if cfg.ConnectTimeout > 0 {
-		_ = conn.SetDeadline(time.Now().Add(cfg.ConnectTimeout))
+	// handshake through the connections themselves.
+	limit(conn)
+	if agentConn != nil {
+		limit(agentConn)
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, sshCfg)

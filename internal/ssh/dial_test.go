@@ -24,6 +24,13 @@ func serveAgent(t *testing.T, key ed25519.PrivateKey) {
 	if err := keyring.Add(agent.AddedKey{PrivateKey: key}); err != nil {
 		t.Fatal(err)
 	}
+	serveKeyring(t, keyring)
+}
+
+// serveKeyring starts an SSH agent that answers from keyring and points
+// SSH_AUTH_SOCK at it.
+func serveKeyring(t *testing.T, keyring agent.Agent) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "agent") // t.TempDir can exceed the socket path limit.
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +161,92 @@ func TestDialGivesUpOnASilentServer(t *testing.T) {
 				}
 			case <-time.After(2 * time.Second):
 				t.Fatalf("dial still waits for the server, long after its limit of %s", limit)
+			}
+		})
+	}
+}
+
+// silentKeyring is an agent that never signs, and never lists its keys either
+// when silentList is set, like one that waits for someone to confirm.
+type silentKeyring struct {
+	agent.Agent
+	silentList bool
+	done       chan struct{}
+}
+
+func (k silentKeyring) List() ([]*agent.Key, error) {
+	if k.silentList {
+		<-k.done
+	}
+	return k.Agent.List()
+}
+
+func (k silentKeyring) Sign(ssh.PublicKey, []byte) (*ssh.Signature, error) {
+	<-k.done
+	return nil, errors.New("never signed")
+}
+
+// TestDialGivesUpOnASilentAgent checks that an agent that does not answer
+// holds dial no longer than the caller's deadline or the connect timeout.
+func TestDialGivesUpOnASilentAgent(t *testing.T) {
+	const limit = 100 * time.Millisecond
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverCfg := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+		return &ssh.Permissions{}, nil
+	}}
+	serverCfg.AddHostKey(signer)
+	for _, tc := range []struct {
+		name                       string
+		silentList                 bool
+		ctxTimeout, connectTimeout time.Duration
+	}{
+		{"listing, caller deadline", true, limit, time.Minute},
+		{"listing, connect timeout", true, time.Minute, limit},
+		{"signing, caller deadline", false, limit, time.Minute},
+		{"signing, connect timeout", false, time.Minute, limit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			go func() {
+				if conn, err := listener.Accept(); err == nil {
+					defer conn.Close()
+					_, _, _, _ = ssh.NewServerConn(conn, serverCfg)
+				}
+			}()
+			keyring := silentKeyring{Agent: agent.NewKeyring(), silentList: tc.silentList, done: make(chan struct{})}
+			defer close(keyring.done)
+			if err := keyring.Add(agent.AddedKey{PrivateKey: key}); err != nil {
+				t.Fatal(err)
+			}
+			serveKeyring(t, keyring)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.ctxTimeout)
+			defer cancel()
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := dial(ctx, ClientConfig{
+					Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "u", ConnectTimeout: tc.connectTimeout,
+				}, false)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Error("logged in without an answer from the agent")
+				}
+			case <-time.After(2 * time.Second):
+				t.Errorf("dial still waits for the agent, long after its limit of %s", limit)
 			}
 		})
 	}
