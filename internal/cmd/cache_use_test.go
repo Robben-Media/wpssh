@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,6 +215,35 @@ func TestConfiguredLifetimeEndsACacheEntry(t *testing.T) {
 			}
 			if got := len(execs()); got != tc.wantExecs {
 				t.Errorf("two reads asked the site %d times, want %d", got, tc.wantExecs)
+			}
+		})
+	}
+}
+
+// TestDBQueryDropsStoredResults checks that a list read before a database
+// query is asked for again after it, also when the query failed part way.
+func TestDBQueryDropsStoredResults(t *testing.T) {
+	for _, status := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("query exit %d", status), func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+				if strings.Contains(command, "db query") {
+					return "", status
+				}
+				return `[{"ID":1,"user_login":"demo-user"}]`, 0
+			})
+			list := func() {
+				t.Helper()
+				if _, _, err := runCLI(t, "-s", "site", "user", "list"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list()
+			if _, _, err := runCLI(t, "-s", "site", "db", "query", "UPDATE wp_users SET display_name = 'x'"); (err != nil) != (status != 0) {
+				t.Fatalf("db query: %v", err)
+			}
+			list()
+			if got := len(execs()); got != 3 {
+				t.Errorf("the site got %d commands, want the list, the query and the list again", got)
 			}
 		})
 	}
