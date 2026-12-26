@@ -1,0 +1,40 @@
+package adapter
+
+import (
+	"github.com/builtbyrobben/wpssh/internal/config"
+	"github.com/builtbyrobben/wpssh/internal/registry"
+	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
+)
+
+// HostConfigs returns the rate limit for the host of every site, keyed as the
+// limiter looks it up. A host has its own entry in the config or the config's
+// default, and a site's own setting takes precedence over both. Sites that
+// share a host share its limit, so the strictest of their settings holds.
+func HostConfigs(cfg *config.Config, sites []*registry.Site) map[string]internalssh.HostConfig {
+	hosts := make(map[string]internalssh.HostConfig, len(sites))
+	for _, site := range sites {
+		limit := hostLimit(cfg, site)
+		if own := site.RateLimit; own != nil {
+			if own.Delay > 0 {
+				limit.Delay = own.Delay
+			}
+			if own.MaxConns > 0 {
+				limit.MaxConns = own.MaxConns
+			}
+		}
+		if other, ok := hosts[site.CanonicalHost]; ok {
+			limit.Delay = max(limit.Delay, other.Delay)
+			limit.MaxConns = min(limit.MaxConns, other.MaxConns)
+		}
+		hosts[site.CanonicalHost] = limit
+	}
+	return hosts
+}
+
+func hostLimit(cfg *config.Config, site *registry.Site) internalssh.HostConfig {
+	entry, ok := cfg.RateLimits[site.CanonicalHost]
+	if !ok {
+		entry = cfg.DefaultRateLimit
+	}
+	return internalssh.HostConfig{Delay: entry.Delay, MaxConns: entry.MaxConns}
+}

@@ -50,15 +50,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		return nil, fmt.Errorf("build registry: %w", err)
 	}
 
-	// Build rate limiter with config.
-	hostConfigs := make(map[string]internalssh.HostConfig)
-	for host, rl := range cfg.RateLimits {
-		hostConfigs[host] = internalssh.HostConfig{
-			Delay:    rl.Delay,
-			MaxConns: rl.MaxConns,
-		}
-	}
-	limiter := internalssh.NewRateLimiter(hostConfigs)
+	limiter := internalssh.NewRateLimiter(adapter.HostConfigs(cfg, reg.List()))
 	pool := internalssh.NewPool(limiter, 5*time.Minute)
 	sshClient := internalssh.NewSSHClient(pool)
 

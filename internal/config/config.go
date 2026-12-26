@@ -50,9 +50,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	// A lifetime of zero means "don't reuse", so only one the file leaves out
-	// takes its default.
-	cfg := Config{CacheTTLs: defaults.CacheTTLs}
+	// Only a lifetime or limit that the file leaves out takes its default. A
+	// lifetime of zero means "don't reuse".
+	cfg := Config{CacheTTLs: defaults.CacheTTLs, DefaultRateLimit: defaults.DefaultRateLimit}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}

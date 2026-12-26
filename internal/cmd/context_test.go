@@ -3,11 +3,13 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRegistryDNS(t *testing.T) {
@@ -77,6 +79,34 @@ func TestRegistryDNS(t *testing.T) {
 			}
 			if queried.Load() != tc.wantDNS {
 				t.Errorf("unexpected DNS activity: %t", queried.Load())
+			}
+		})
+	}
+}
+
+// TestSavedDelayReachesTheConnection checks that the delay saved by setup, or
+// for the site itself, spaces the commands. The built-in delay is shorter.
+func TestSavedDelayReachesTheConnection(t *testing.T) {
+	const delay = 700 * time.Millisecond
+	for name, save := range map[string]func(t *testing.T){
+		"default": func(t *testing.T) { setConfig(t, "default_rate_limit", map[string]any{"delay": delay}) },
+		"site": func(t *testing.T) {
+			overlay := fmt.Sprintf(`{"sites":{"site":{"rate_limit":{"delay_ms":%d}}}}`, delay.Milliseconds())
+			if err := os.WriteFile(filepath.Join(filepath.Dir(configPath()), "sites.json"), []byte(overlay), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sshSite(t, "standard")
+			setConfig(t, "rate_limits", map[string]any{})
+			save(t)
+			start := time.Now()
+			if _, _, err := runCLI(t, "-s", "site", "plugin", "activate", "demo"); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took < delay {
+				t.Errorf("the command started after %s, want at least the saved %s", took, delay)
 			}
 		})
 	}
