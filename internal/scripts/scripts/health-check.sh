@@ -5,8 +5,9 @@
 
 set -e
 
+# sed works on one line at a time, so join all lines before escaping the breaks.
 json_escape() {
-    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g; s/\n/\\n/g'
+    printf '%s' "$1" | sed -e ':a' -e '$!{N;ba' -e '}' -e 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g; s/\r/\\r/g; s/\n/\\n/g'
 }
 
 # count and list print what a wp command answered, or null when it failed or

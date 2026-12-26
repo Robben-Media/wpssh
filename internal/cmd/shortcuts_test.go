@@ -497,3 +497,18 @@ func TestHealthSaysUnknownForAFailedSize(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthEscapesItsValues checks that a value with line breaks, quotes, tabs
+// and backslashes arrives as it was printed.
+func TestHealthEscapesItsValues(t *testing.T) {
+	const value = "Deprecated: \"old\\path\"\n\ttab\n8.3.1"
+	shellSite(t, `STUB=case "$*" in eval*) printf 'Deprecated: "old\\path"\n\ttab\n8.3.1\n'; exit 0;; esac`)
+	out, _, err := runCLI(t, "-s", "site", "--json", "health")
+	var got map[string]any
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+		t.Fatalf("health = %q, %v; want JSON", out, err)
+	}
+	if got["php_version"] != value {
+		t.Errorf("php_version = %q, want %q", got["php_version"], value)
+	}
+}
