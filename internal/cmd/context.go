@@ -245,14 +245,3 @@ func (rc *RunContext) CacheInvalidate(siteAlias string, categories []string) {
 		fmt.Fprintf(rc.Stderr, "[cache] invalidate error: %v\n", err)
 	}
 }
-
-// SSHConfig builds an SSH ClientConfig from a registry Site.
-func SSHConfig(site *registry.Site) internalssh.ClientConfig {
-	return internalssh.ClientConfig{
-		Host:           site.Hostname,
-		Port:           site.Port,
-		User:           site.User,
-		IdentityFile:   site.IdentityFile,
-		ConnectTimeout: 30 * time.Second,
-	}
-}
