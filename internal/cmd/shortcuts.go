@@ -66,6 +66,7 @@ func (c *StatusCmd) Run(g *Globals) error {
 }
 
 // UpdateAllCmd updates core, all plugins, and all themes, then clears cache.
+// It runs every step, then returns an error if any of them failed.
 type UpdateAllCmd struct{}
 
 func (c *UpdateAllCmd) Run(g *Globals) error {
@@ -90,22 +91,25 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	defer cancel()
 
 	steps := []struct {
-		label string
-		cmd   *wpcli.Command
+		name string
+		cmd  *wpcli.Command
 	}{
-		{"Updating core", wpcli.New("core", "update")},
-		{"Updating plugins", wpcli.New("plugin", "update").BoolFlag("all")},
-		{"Updating themes", wpcli.New("theme", "update").BoolFlag("all")},
+		{"core", wpcli.New("core", "update")},
+		{"plugins", wpcli.New("plugin", "update").BoolFlag("all")},
+		{"themes", wpcli.New("theme", "update").BoolFlag("all")},
 	}
 
+	var failed []string
 	for _, step := range steps {
-		fmt.Printf("%s...\n", step.label)
+		fmt.Printf("Updating %s...\n", step.name)
 		result, err := rc.ExecWP(ctx, site, step.cmd)
 		if err != nil {
+			failed = append(failed, step.name)
 			fmt.Printf("  ERROR: %v\n", err)
 			continue
 		}
 		if result.ExitCode != 0 {
+			failed = append(failed, step.name)
 			fmt.Printf("  WARNING (exit %d): %s\n", result.ExitCode, strings.TrimSpace(result.Stderr))
 		} else {
 			fmt.Printf("  OK (%s)\n", result.Duration.Round(time.Millisecond))
@@ -121,13 +125,18 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	bashCmd := fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
 	result, err := rc.ExecScript(ctx, site, bashCmd)
 	if err != nil {
+		failed = append(failed, "cache")
 		fmt.Printf("  Cache clear error: %v\n", err)
 	} else if result.ExitCode != 0 {
+		failed = append(failed, "cache")
 		fmt.Printf("  Cache clear warning (exit %d)\n", result.ExitCode)
 	} else {
 		fmt.Println("  OK")
 	}
 
+	if len(failed) > 0 {
+		return fmt.Errorf("update-all failed for: %s (see the output above)", strings.Join(failed, ", "))
+	}
 	fmt.Println("Update complete.")
 	return nil
 }

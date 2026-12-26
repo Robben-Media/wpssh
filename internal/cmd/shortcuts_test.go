@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -83,5 +85,73 @@ func TestScriptsRunInTheSitePath(t *testing.T) {
 				t.Errorf("wp ran in the login directory:\n%s", got)
 			}
 		})
+	}
+}
+
+// TestUpdateAllReportsFailedSteps checks that update-all still runs every step
+// after one fails, and then returns an error that names each failed step.
+func TestUpdateAllReportsFailedSteps(t *testing.T) {
+	steps := map[string]string{ // step name in the error: text in its command
+		"core":    "wp core update",
+		"plugins": "wp plugin update",
+		"themes":  "wp theme update",
+		"cache":   "bash -s",
+	}
+	for _, failing := range [][]string{{"core", "plugins", "themes", "cache"}, {"core"}, {"themes"}, {"cache"}, nil} {
+		t.Run("failing="+strings.Join(failing, "+"), func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+				for _, step := range failing {
+					if strings.Contains(command, steps[step]) {
+						return "", 1
+					}
+				}
+				return "{}", 0
+			})
+			out, err := stdoutOf(t, func() error {
+				return (&UpdateAllCmd{}).Run(&Globals{Site: "site", NoCache: true, Yes: true})
+			})
+			if got := len(execs()); got != len(steps) {
+				t.Errorf("ran %d steps, want all %d", got, len(steps))
+			}
+			if len(failing) == 0 {
+				if err != nil || !strings.Contains(out, "Update complete.") {
+					t.Errorf("err = %v, output %q; want a completed update", err, out)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("no error although %v failed; output:\n%s", failing, out)
+			}
+			if strings.Contains(out, "Update complete.") {
+				t.Errorf("reported a complete update although %v failed", failing)
+			}
+			for step := range steps {
+				if strings.Contains(err.Error(), step) != slices.Contains(failing, step) {
+					t.Errorf("err = %q, want it to name exactly %v", err, failing)
+				}
+			}
+		})
+	}
+}
+
+// TestUpdateAllFailsWhenTheHostIsUnreachable checks the same for a host that
+// refuses the connection.
+func TestUpdateAllFailsWhenTheHostIsUnreachable(t *testing.T) {
+	sshSite(t, "standard")
+	port := regexp.MustCompile(`(Port |127\.0\.0\.1:)\d+`)
+	for _, name := range []string{".ssh/config", ".config/wpgo/config.json"} {
+		file := filepath.Join(os.Getenv("HOME"), name)
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, port.ReplaceAll(b, []byte("${1}1")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := stdoutOf(t, func() error {
+		return (&UpdateAllCmd{}).Run(&Globals{Site: "site", NoCache: true, Yes: true})
+	}); err == nil {
+		t.Error("update-all succeeded without reaching the host")
 	}
 }
