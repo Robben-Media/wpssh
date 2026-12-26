@@ -4,10 +4,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,11 +46,40 @@ func sshSiteReplying(t *testing.T, hostType string, reply func(command string) (
 type remoteAnswer struct {
 	stdout, stderr string
 	status         uint32
+	lost           bool // close the connection without an exit status
 }
 
 // sshSiteAnswering is sshSite with the full answer the server gives for each
 // command.
 func sshSiteAnswering(t *testing.T, hostType string, answer func(command string) remoteAnswer) (execs func() []remoteExec) {
+	t.Helper()
+	return sshSiteRunning(t, hostType, func(e remoteExec) remoteAnswer { return answer(e.command) })
+}
+
+// sshSiteRunning is sshSiteAnswering with each command's stdin.
+func sshSiteRunning(t *testing.T, hostType string, answer func(remoteExec) remoteAnswer) (execs func() []remoteExec) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []remoteExec
+	sshSiteServing(t, hostType, func(command string, stdin io.Reader) remoteAnswer {
+		in, _ := io.ReadAll(stdin)
+		e := remoteExec{command, string(in)}
+		mu.Lock()
+		got = append(got, e)
+		mu.Unlock()
+		return answer(e)
+	})
+	return func() []remoteExec {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(got)
+	}
+}
+
+// sshSiteServing registers the site that sshSite describes. Its server answers
+// each command with answer, which reads as much of the command's stdin as it
+// wants.
+func sshSiteServing(t *testing.T, hostType string, answer func(command string, stdin io.Reader) remoteAnswer) {
 	t.Helper()
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -68,8 +99,6 @@ func sshSiteAnswering(t *testing.T, hostType string, answer func(command string)
 	}
 	t.Cleanup(func() { listener.Close() })
 
-	var mu sync.Mutex
-	var got []remoteExec
 	go func() {
 		for {
 			nc, err := listener.Accept()
@@ -98,13 +127,12 @@ func sshSiteAnswering(t *testing.T, hostType string, answer func(command string)
 							var payload struct{ Command string }
 							_ = ssh.Unmarshal(req.Payload, &payload)
 							_ = req.Reply(true, nil)
-							in, _ := io.ReadAll(ch)
-							mu.Lock()
-							got = append(got, remoteExec{payload.Command, string(in)})
-							mu.Unlock()
-							a := answer(payload.Command)
+							a := answer(payload.Command, ch)
 							_, _ = ch.Write([]byte(a.stdout))
 							_, _ = ch.Stderr().Write([]byte(a.stderr))
+							if a.lost {
+								return
+							}
 							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{a.status}))
 							return
 						}
@@ -139,12 +167,6 @@ func sshSiteAnswering(t *testing.T, hostType string, answer func(command string)
 		t.Fatal(err)
 	}
 	t.Setenv("SSH_AUTH_SOCK", "")
-
-	return func() []remoteExec {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]remoteExec(nil), got...)
-	}
 }
 
 // pipeWith returns the read end of an OS pipe holding content, closed for
@@ -279,6 +301,31 @@ func TestRawDryRunLeavesStdin(t *testing.T) {
 			left, err := io.ReadAll(stdin)
 			if err != nil || string(left) != tt.stdin {
 				t.Fatalf("stdin left = %q, %v; want %q unread", left, err, tt.stdin)
+			}
+		})
+	}
+}
+
+// TestRawRefusesLineBreaksBehindTheGateway checks that raw sends no line break
+// to WP Engine, whose gateway does not pass on a command of several lines. It
+// still sends PHP in one line, and a quoted line break to another host.
+func TestRawRefusesLineBreaksBehindTheGateway(t *testing.T) {
+	for _, tc := range []struct {
+		hostType string
+		args     []string
+		sent     bool
+	}{
+		{"wpengine", []string{"option", "update", "blogdescription", "\"'one\ntwo'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1; // note\necho 2;'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1;\recho 2;'\""}, false},
+		{"wpengine", []string{"eval", "\"'echo 1; echo 2;'\""}, true},
+		{"standard", []string{"eval", "'echo 1;\necho 2;'"}, true},
+	} {
+		t.Run(fmt.Sprintf("%s %q", tc.hostType, tc.args), func(t *testing.T) {
+			execs := sshSite(t, tc.hostType)
+			_, _, err := runCLI(t, append([]string{"-s", "site", "raw", "--"}, tc.args...)...)
+			if (err == nil) != tc.sent || (len(execs()) == 1) != tc.sent {
+				t.Errorf("err = %v, sent %+v; want sent = %v", err, execs(), tc.sent)
 			}
 		})
 	}

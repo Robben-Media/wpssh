@@ -342,7 +342,7 @@ Put wp-cli arguments after `--`. `raw` joins them with spaces and the server she
 
 `sql` counts as `db`, and any run of `--` delimiters is skipped. On WP Engine, whose gateway parses each word a second time, `raw` checks that second layer too.
 
-`eval` and `eval-file` are the one exception: `raw` checks only their shell syntax, never their PHP, and allows `--exec` and `--require` with them. PHP can write files on the server, so take backups and exports with `wpgo db export`, never with `eval`.
+`eval` and `eval-file` are the one exception: `raw` checks only their shell syntax, never their PHP, and allows `--exec` and `--require` with them. On WP Engine `raw` refuses every line break, quoted or not, also in `eval` PHP: put the PHP on one line or pipe it to `raw -- eval-file -`. PHP can write files on the server, so take backups and exports with `wpgo db export`, never with `eval`.
 
 When an argument is `-`, the file argument wp-cli reads from stdin, `raw` forwards piped or redirected stdin to wp. It forwards nothing otherwise:
 

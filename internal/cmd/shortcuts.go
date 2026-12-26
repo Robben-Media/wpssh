@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,13 +22,7 @@ import (
 type HealthCmd struct{}
 
 func (c *HealthCmd) Run(g *Globals) error {
-	return runScript(g, scripts.ScriptHealthCheck, nil, func(output string, globals *Globals) error {
-		if globals.JSON {
-			fmt.Fprintln(stdout, output)
-			return nil
-		}
-		return formatHealthOutput(output)
-	})
+	return runHealthCheck(g, printHealth)
 }
 
 // BackupCmd creates a named database backup by streaming the dump to this
@@ -60,13 +56,7 @@ func (c *BackupCmd) Run(g *Globals) error {
 type StatusCmd struct{}
 
 func (c *StatusCmd) Run(g *Globals) error {
-	return runScript(g, scripts.ScriptHealthCheck, nil, func(output string, globals *Globals) error {
-		if globals.JSON {
-			fmt.Fprintln(stdout, output)
-			return nil
-		}
-		return formatStatusOutput(output)
-	})
+	return runHealthCheck(g, printStatus)
 }
 
 // statusFailed marks a step or site that failed in a command's output.
@@ -148,7 +138,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	rc.CacheInvalidate(site.Alias, []string{cache.CategoryCore, cache.CategoryPlugins, cache.CategoryThemes, cache.CategorySnapshot})
 
 	fmt.Fprintln(progress, "Clearing cache...")
-	result, err := rc.ExecScript(ctx, site, fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script))
+	result, err := rc.ExecScript(ctx, site, script)
 	if g.DryRun {
 		return err
 	}
@@ -156,7 +146,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	if err == nil && result.ExitCode == 0 {
 		cleared, err = cacheSteps(extractJSON(result.Stdout))
 	}
-	done("cache", result, err)
+	done("cache", result, withStderr(err, result))
 	for _, step := range cleared {
 		if step.Status == "skipped" {
 			fmt.Fprintf(progress, "  SKIPPED: %s\n", step.Step)
@@ -172,6 +162,9 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 			return err
 		}
 	}
+	if slices.Equal(failed, []string{"cache"}) {
+		return errors.New("all updates ran, only the cache step failed: clear the cache, don't repeat the updates")
+	}
 	if len(failed) > 0 {
 		return fmt.Errorf("update-all failed for: %s (see the output above)", strings.Join(failed, ", "))
 	}
@@ -183,7 +176,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 type ClearCacheCmd struct{}
 
 func (c *ClearCacheCmd) Run(g *Globals) error {
-	return runScript(g, scripts.ScriptCacheClear, nil, func(output string, globals *Globals) error {
+	return runScript(g, scripts.ScriptCacheClear, func(output string, globals *Globals) error {
 		steps, err := cacheSteps(output)
 		if globals.JSON {
 			fmt.Fprintln(stdout, output)
@@ -230,7 +223,7 @@ func cacheSteps(output string) ([]cacheStep, error) {
 
 // runScript executes an embedded script on the target site via RunContext
 // and passes output to a formatter function. A dry run has no output to pass.
-func runScript(g *Globals, scriptName string, args []string, format func(string, *Globals) error) error {
+func runScript(g *Globals, scriptName string, format func(string, *Globals) error) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
 		return err
@@ -250,21 +243,9 @@ func runScript(g *Globals, scriptName string, args []string, format func(string,
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	// Build the command to execute the script via heredoc with optional args.
-	var cmd string
-	if len(args) > 0 {
-		quotedArgs := make([]string, len(args))
-		for i, arg := range args {
-			quotedArgs[i] = shellQuote(arg)
-		}
-		cmd = fmt.Sprintf("bash -s -- %s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", strings.Join(quotedArgs, " "), script)
-	} else {
-		cmd = fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
-	}
-
-	result, err := rc.ExecScript(ctx, site, cmd)
+	result, err := rc.ExecScript(ctx, site, script)
 	if err != nil {
-		return fmt.Errorf("execute script: %w", err)
+		return fmt.Errorf("execute script: %w", withStderr(err, result))
 	}
 	if g.DryRun {
 		return nil
@@ -283,7 +264,16 @@ func runScript(g *Globals, scriptName string, args []string, format func(string,
 		}
 		return fmt.Errorf("%s exited %d: %s", scriptName, result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
-	return format(output, g)
+	return withStderr(format(output, g), result)
+}
+
+// withStderr adds to err what the site printed on stderr, which is otherwise
+// shown only with --verbose. A nil err stays nil.
+func withStderr(err error, result internalssh.ExecResult) error {
+	if said := strings.TrimSpace(result.Stderr); err != nil && said != "" {
+		return fmt.Errorf("%w; the site said: %q", err, said)
+	}
+	return err
 }
 
 // extractJSON finds the first JSON object in the output string.
@@ -295,20 +285,6 @@ func extractJSON(s string) string {
 		return s[start : end+1]
 	}
 	return s
-}
-
-// shellQuote wraps a string in single quotes for shell safety.
-func shellQuote(s string) string {
-	result := "'"
-	for _, c := range s {
-		if c == '\'' {
-			result += "'\\''"
-		} else {
-			result += string(c)
-		}
-	}
-	result += "'"
-	return result
 }
 
 // remoteCount is a count from health-check.sh, which is null when the site
@@ -324,28 +300,46 @@ func (c remoteCount) String() string {
 	return strconv.Itoa(*c.n)
 }
 
-// formatHealthOutput displays health check results as a human-readable table.
-func formatHealthOutput(output string) error {
-	var h struct {
-		CoreVersion   string      `json:"core_version"`
-		PluginCount   remoteCount `json:"plugin_count"`
-		PluginUpdates remoteCount `json:"plugin_updates_available"`
-		ThemeCount    remoteCount `json:"theme_count"`
-		ActiveTheme   string      `json:"active_theme"`
-		DBSize        string      `json:"db_size"`
-		DBTableCount  remoteCount `json:"db_table_count"`
-		AdminCount    remoteCount `json:"admin_count"`
-		CronStatus    string      `json:"cron_status"`
-		SiteURL       string      `json:"site_url"`
-		HomeURL       string      `json:"home_url"`
-		PHPVersion    string      `json:"php_version"`
-		DiskUsage     string      `json:"disk_usage"`
-	}
-	if err := json.Unmarshal([]byte(output), &h); err != nil {
-		fmt.Fprintln(stdout, output)
-		return nil
-	}
+// healthReport is what health-check.sh prints, as far as the text forms show it.
+type healthReport struct {
+	CoreVersion   string      `json:"core_version"`
+	PluginCount   remoteCount `json:"plugin_count"`
+	PluginUpdates remoteCount `json:"plugin_updates_available"`
+	ThemeCount    remoteCount `json:"theme_count"`
+	ActiveTheme   string      `json:"active_theme"`
+	DBSize        string      `json:"db_size"`
+	DBTableCount  remoteCount `json:"db_table_count"`
+	AdminCount    remoteCount `json:"admin_count"`
+	CronStatus    string      `json:"cron_status"`
+	SiteURL       string      `json:"site_url"`
+	HomeURL       string      `json:"home_url"`
+	PHPVersion    string      `json:"php_version"`
+	DiskUsage     string      `json:"disk_usage"`
+}
 
+// runHealthCheck runs health-check.sh on the target site and prints its report
+// with print, or as it came with --json. It fails when the answer is no report.
+func runHealthCheck(g *Globals, print func(healthReport)) error {
+	return runScript(g, scripts.ScriptHealthCheck, func(output string, globals *Globals) error {
+		var h healthReport
+		err := json.Unmarshal([]byte(output), &h)
+		if err == nil && h.CoreVersion == "" { // wp always prints a version, and the script "unknown"
+			err = errors.New("no core_version")
+		}
+		if err != nil {
+			return fmt.Errorf("the site's answer is not a health report (%w): %q", err, output)
+		}
+		if globals.JSON {
+			fmt.Fprintln(stdout, output)
+			return nil
+		}
+		print(h)
+		return nil
+	})
+}
+
+// printHealth prints health check results as a human-readable table.
+func printHealth(h healthReport) {
 	fmt.Fprintln(stdout, "=== Site Health Check ===")
 	fmt.Fprintf(stdout, "  WordPress:     %s\n", h.CoreVersion)
 	fmt.Fprintf(stdout, "  PHP:           %s\n", h.PHPVersion)
@@ -357,32 +351,14 @@ func formatHealthOutput(output string) error {
 	fmt.Fprintf(stdout, "  Admin users:   %s\n", h.AdminCount)
 	fmt.Fprintf(stdout, "  Cron:          %s\n", h.CronStatus)
 	fmt.Fprintf(stdout, "  Disk usage:    %s\n", h.DiskUsage)
-
-	return nil
 }
 
-// formatStatusOutput displays a compact status overview.
-func formatStatusOutput(output string) error {
-	var h struct {
-		CoreVersion   string      `json:"core_version"`
-		PluginCount   remoteCount `json:"plugin_count"`
-		PluginUpdates remoteCount `json:"plugin_updates_available"`
-		ThemeCount    remoteCount `json:"theme_count"`
-		DBSize        string      `json:"db_size"`
-		PHPVersion    string      `json:"php_version"`
-		SiteURL       string      `json:"site_url"`
-	}
-	if err := json.Unmarshal([]byte(output), &h); err != nil {
-		fmt.Fprintln(stdout, output)
-		return nil
-	}
-
+// printStatus prints a compact status overview.
+func printStatus(h healthReport) {
 	fmt.Fprintf(stdout, "WP %s | PHP %s | %s plugins", h.CoreVersion, h.PHPVersion, h.PluginCount)
 	if h.PluginUpdates.n == nil || *h.PluginUpdates.n > 0 {
 		fmt.Fprintf(stdout, " (%s updates)", h.PluginUpdates)
 	}
 	fmt.Fprintf(stdout, " | %s themes | DB %s\n", h.ThemeCount, h.DBSize)
 	fmt.Fprintf(stdout, "%s\n", h.SiteURL)
-
-	return nil
 }
