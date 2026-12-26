@@ -3,7 +3,9 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -84,7 +86,6 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 			User:         entry.User,
 			IdentityFile: entry.IdentityFile,
 			WPPath:       "~/public_html", // sensible default
-			HostType:     hostTypeStandard,
 			Tags:         make(map[string]string),
 		}
 
@@ -153,6 +154,24 @@ func (r *Registry) Filter(opts FilterOptions) []*Site {
 	return FilterSites(r.sorted, opts, r.userGroups)
 }
 
+// GroupNames returns the name of every group that Filter knows, sorted:
+// built-in, user-defined and named by a site's metadata.
+func (r *Registry) GroupNames() []string {
+	names := map[string]bool{}
+	for _, g := range BuiltinGroups() {
+		names[g.Name] = true
+	}
+	for name := range r.userGroups {
+		names[name] = true
+	}
+	for _, site := range r.sorted {
+		for _, name := range site.Groups {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
 // CanonicalHostMap returns a map of alias → resolved IP:port.
 func (r *Registry) CanonicalHostMap() map[string]string {
 	cp := make(map[string]string, len(r.canonicalMap))
@@ -167,21 +186,16 @@ func (r *Registry) Len() int {
 	return len(r.sites)
 }
 
-// detectHostType auto-detects the host type from hostname patterns.
-// Returns the overlay host_type if explicitly set, otherwise auto-detects.
+// detectHostType returns the site's saved host type, or detects it from the
+// hostname when that is unset or "auto". Both are compared in lower case, as
+// adapter.ForSite does.
 func detectHostType(site *Site) string {
-	// If explicitly set to something other than "auto" and "standard", respect it.
-	if site.HostType != "" && site.HostType != "auto" && site.HostType != hostTypeStandard {
-		return site.HostType
+	saved := strings.ToLower(strings.TrimSpace(site.HostType))
+	if saved != "" && saved != "auto" {
+		return saved
 	}
-
-	hostname := site.Hostname
-	if strings.HasSuffix(hostname, ".ssh.wpengine.net") {
+	if strings.HasSuffix(strings.ToLower(site.Hostname), ".ssh.wpengine.net") {
 		return "wpengine"
-	}
-	// cPanel on Prime VPS.
-	if hostname == "192.0.2.10" {
-		return hostTypeStandard
 	}
 	return hostTypeStandard
 }

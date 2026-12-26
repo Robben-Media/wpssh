@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,6 +60,8 @@ func TestApplySetupFlags_InvalidFormat(t *testing.T) {
 func TestSetupRunWithIO_NonInteractiveSavesConfig(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	cmd := &SetupCmd{
 		DefaultSite:    "prod-main",
@@ -156,5 +160,78 @@ func TestSetupRefusesIgnoredSelectors(t *testing.T) {
 				t.Errorf("printed %q and created %v, want nothing", out, entries)
 			}
 		})
+	}
+}
+
+// TestSetupDefaultSitePrompt checks what an answer to the default site prompt
+// does to a saved alias: a blank one clears it, as the prompt says.
+func TestSetupDefaultSitePrompt(t *testing.T) {
+	for answer, want := range map[string]string{"": "", "other": "other", "site": "site"} {
+		t.Run("answer "+answer, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.DefaultSite = "site"
+			var out strings.Builder
+			// Yes to the site, the answer, then no to every other section.
+			changed, err := runInteractiveSetup(&cfg, strings.NewReader("y\n"+answer+"\n"+strings.Repeat("n\n", 4)), &out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.DefaultSite != want || changed != (want != "site") {
+				t.Errorf("default site = %q, changed %v; want %q\n%s", cfg.DefaultSite, changed, want, out.String())
+			}
+			if !strings.Contains(out.String(), "site, blank to clear") {
+				t.Errorf("the prompt does not show the saved alias:\n%s", out.String())
+			}
+		})
+	}
+}
+
+// TestSetupAnswersInJSON checks that setup prints one JSON value in JSON mode
+// for each of its three outcomes.
+func TestSetupAnswersInJSON(t *testing.T) {
+	fakeSite(t, "standard")
+	for _, tc := range []struct {
+		status string
+		flags  []string
+	}{
+		{"dry-run", []string{"--dry-run", "--default-site=site"}},
+		{"saved", []string{"--default-site=site"}},
+		{"unchanged", nil},
+	} {
+		out, _, err := runCLI(t, append([]string{"--json", "setup", "--non-interactive"}, tc.flags...)...)
+		var got struct {
+			Status, Path string
+			Config       struct {
+				DefaultSite string `json:"default_site"`
+			}
+		}
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%s: %q, %v; want JSON", tc.status, out, err)
+		}
+		if got.Status != tc.status || got.Path != configPath() || got.Config.DefaultSite != "site" {
+			t.Errorf("%s: %s, want that status, the path and the default site", tc.status, out)
+		}
+	}
+}
+
+// TestSetupSavesAnEmptyGroup checks that adding a group without aliases counts
+// as a change, and that leaving a saved group as it is does not.
+func TestSetupSavesAnEmptyGroup(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DefaultSite = "site"
+	add := func() bool {
+		t.Helper()
+		// No to the other sections, yes to groups, then one group with no alias.
+		changed, err := runInteractiveSetup(&cfg, strings.NewReader(strings.Repeat("n\n", 4)+"y\nmine\n\n\n"), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	if _, ok := cfg.Groups["mine"]; ok || !add() {
+		t.Error("a new group without aliases is not a change, so setup does not save it")
+	}
+	if add() {
+		t.Error("an unchanged group is a change")
 	}
 }

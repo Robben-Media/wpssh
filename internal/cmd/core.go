@@ -69,7 +69,7 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 	version := strings.TrimSpace(result.Stdout)
 
 	// Store in cache.
-	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore, cache.TTLCore)
+	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore)
 
 	if g.JSON {
 		return rc.Formatter.Format(map[string]string{"version": version})
@@ -116,7 +116,7 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(updates); err == nil {
-		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore, cache.TTLCore)
+		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore)
 	}
 
 	return rc.Formatter.Format(updates)
@@ -175,26 +175,5 @@ func (c *CoreVerifyChecksumsCmd) Run(g *Globals) error {
 }
 
 func (c *CoreIsInstalledCmd) Run(g *Globals) error {
-	rc, err := NewRunContext(g)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
-	site, err := rc.ResolveSite()
-	if err != nil {
-		return err
-	}
-
-	cmd := wpcli.New("core", "is-installed")
-	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
-		return err
-	}
-	if result.ExitCode != 0 {
-		fmt.Fprintln(rc.Stdout, "WordPress is not installed.")
-		return nil
-	}
-	fmt.Fprintln(rc.Stdout, "WordPress is installed.")
-	return nil
+	return runCheck(g, wpcli.New("core", "is-installed"), "is-installed", "", "WordPress")
 }

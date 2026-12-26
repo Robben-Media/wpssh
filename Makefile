@@ -63,8 +63,8 @@ fmt: fmt-tools
 	@$(GOFUMPT) -w .
 
 fmt-check: fmt-tools
-	@UNFMT=$$($(GOIMPORTS) -local github.com/builtbyrobben/wpssh -l .); \
-	 UNFMT="$$UNFMT$$($(GOFUMPT) -l .)"; \
+	@UNFMT=$$($(GOIMPORTS) -local github.com/builtbyrobben/wpssh -l .) || exit 1; \
+	 UNFMT="$$UNFMT$$($(GOFUMPT) -l .)" || exit 1; \
 	 if [ -n "$$UNFMT" ]; then \
 	   echo "Files need formatting:"; echo "$$UNFMT"; exit 1; \
 	 fi

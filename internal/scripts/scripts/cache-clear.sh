@@ -18,11 +18,14 @@ add_result() {
     results="${results}{\"step\":\"${step}\",\"status\":\"${status}\"}"
 }
 
-# active exits 0 when the plugin is active, 1 when it is not, and 2 when wp could
-# not tell. wp itself exits 1 for "no" and also for errors that it prints.
+# active returns 0 when the plugin is active, 1 when it is not, and 2 when wp
+# failed. wp exits 1 both for "no" and for its own errors, so an exit status of 1
+# counts as a failure only when a line on stderr starts with "Error:", with or
+# without color codes. Any other message, such as a PHP warning, still means "no".
 active() {
     local err code=0
     err=$(wp plugin is-active "$1" 2>&1 >/dev/null) || code=$?
+    err=$(printf '%s' "$err" | sed $'s/\033\\[[0-9;]*m//g')
     if [ "$code" -gt 1 ] || { [ "$code" -eq 1 ] && [[ $'\n'$err == *$'\nError:'* ]]; }; then
         return 2
     fi

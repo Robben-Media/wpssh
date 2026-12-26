@@ -130,8 +130,8 @@ wpgo sites show <alias>                 # Show site details
 wpgo sites groups                       # List configured groups
 wpgo sites add <alias> [--wp-path ...] [--host-type ...] [--add-group ...]
 wpgo sites remove <alias>               # Remove metadata overlay
-wpgo sites test <alias>                 # Test SSH connectivity
-wpgo sites test --all                   # Test all sites
+wpgo sites test <alias>                 # Log in over SSH; fails if the login does
+wpgo sites test --all                   # Test all sites, one after another
 ```
 
 ### plugin -- Plugin management

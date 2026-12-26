@@ -31,17 +31,22 @@ func (a *StandardAdapter) Capabilities() AdapterCapabilities {
 // Exec runs a pre-built remote shell command on a standard host.
 // Callers (via wpcli.Command.Build) already include the cd + wp prefix.
 func (a *StandardAdapter) Exec(ctx context.Context, client *internalssh.SSHClient, site *registry.Site, wpCmd string) (internalssh.ExecResult, error) {
-	cfg := siteToClientConfig(site)
-	return client.Exec(ctx, cfg, site.CanonicalHost, wpCmd)
+	ctx, cancel := sessionContext(ctx, site)
+	defer cancel()
+	return client.Exec(ctx, siteToClientConfig(site), site.CanonicalHost, wpCmd)
 }
 
 // ExecStream runs a pre-built remote shell command and streams its stdout.
 func (a *StandardAdapter) ExecStream(ctx context.Context, client *internalssh.SSHClient, site *registry.Site, wpCmd string, stdout io.Writer) (internalssh.ExecResult, error) {
+	ctx, cancel := sessionContext(ctx, site)
+	defer cancel()
 	return client.ExecStream(ctx, siteToClientConfig(site), site.CanonicalHost, wpCmd, stdout)
 }
 
 // ExecStdin runs a pre-built remote shell command with stdin streamed to it.
 func (a *StandardAdapter) ExecStdin(ctx context.Context, client *internalssh.SSHClient, site *registry.Site, wpCmd string, stdin io.Reader) (internalssh.ExecResult, error) {
+	ctx, cancel := sessionContext(ctx, site)
+	defer cancel()
 	return client.ExecWithStdin(ctx, siteToClientConfig(site), site.CanonicalHost, wpCmd, stdin)
 }
 

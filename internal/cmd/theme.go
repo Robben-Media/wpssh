@@ -113,7 +113,7 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(themes); err == nil {
-		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes, cache.TTLThemes)
+		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes)
 	}
 
 	return rc.Formatter.Format(themes)
@@ -262,7 +262,7 @@ func (c *ThemeGetCmd) Run(g *Globals) error {
 
 	result, err := rc.ExecWP(context.Background(), site,
 		wpcli.New("theme", "get").Arg(c.Theme).Format("json"))
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {

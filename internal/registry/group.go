@@ -29,8 +29,8 @@ func BuiltinGroups() []GroupDef {
 		{
 			Name: "wpengine",
 			AutoDetect: func(site *Site) bool {
-				return site.HostType == "wpengine" ||
-					strings.HasSuffix(site.Hostname, ".ssh.wpengine.net")
+				return strings.EqualFold(site.HostType, "wpengine") ||
+					strings.HasSuffix(strings.ToLower(site.Hostname), ".ssh.wpengine.net")
 			},
 		},
 	}

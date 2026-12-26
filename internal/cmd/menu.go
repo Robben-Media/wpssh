@@ -46,7 +46,12 @@ type MenuItemAddCustomCmd struct {
 	URL   string `arg:"" help:"Link URL"`
 }
 type MenuItemUpdateCmd struct {
-	ID int `arg:"" help:"Item ID"`
+	ID          int     `arg:"" help:"Item ID"`
+	Title       *string `help:"New link title" env:"-"`
+	Link        *string `help:"New link URL, for a custom link" env:"-"`
+	Description *string `help:"New description" env:"-"`
+	Target      *string `help:"New link target, such as _blank" env:"-"`
+	Position    *string `help:"New position in the menu" env:"-"`
 }
 type MenuItemDeleteCmd struct {
 	ID int `arg:"" help:"Item ID"`
@@ -77,7 +82,13 @@ func (c *MenuItemAddCustomCmd) Run(g *Globals) error {
 }
 
 func (c *MenuItemUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, wpcli.New("menu", "item", "update").Arg(fmt.Sprint(c.ID)))
+	cmd, err := withFields(wpcli.New("menu", "item", "update").Arg(fmt.Sprint(c.ID)),
+		field{"title", c.Title}, field{"link", c.Link}, field{"description", c.Description},
+		field{"target", c.Target}, field{"position", c.Position})
+	if err != nil {
+		return err
+	}
+	return execPassthrough(g, cmd)
 }
 
 func (c *MenuItemDeleteCmd) Run(g *Globals) error {

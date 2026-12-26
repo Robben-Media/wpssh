@@ -3,11 +3,13 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRegistryDNS(t *testing.T) {
@@ -65,7 +67,7 @@ func TestRegistryDNS(t *testing.T) {
 		wantDNS bool
 	}{
 		{"show", (&SitesShowCmd{Alias: "site"}).Run, Globals{}, false},
-		{"test", (&SitesTestCmd{All: true}).Run, Globals{}, false},
+		{"test", (&SitesTestCmd{All: true}).Run, Globals{DryRun: true}, false},
 		{"table", (&SitesListCmd{}).Run, Globals{}, false},
 		{"json", (&SitesListCmd{}).Run, Globals{JSON: true}, true},
 		{"group", (&SitesListCmd{}).Run, Globals{Group: "prime-vps"}, true},
@@ -77,6 +79,70 @@ func TestRegistryDNS(t *testing.T) {
 			}
 			if queried.Load() != tc.wantDNS {
 				t.Errorf("unexpected DNS activity: %t", queried.Load())
+			}
+		})
+	}
+}
+
+// TestSavedDelayReachesTheConnection checks that the delay saved by setup, or
+// for the site itself, spaces the commands. The built-in delay is shorter.
+func TestSavedDelayReachesTheConnection(t *testing.T) {
+	const delay = 700 * time.Millisecond
+	for name, save := range map[string]func(t *testing.T){
+		"default": func(t *testing.T) {
+			t.Helper()
+			setConfig(t, "default_rate_limit", map[string]any{"delay": delay})
+		},
+		"site": func(t *testing.T) {
+			t.Helper()
+			overlay := fmt.Sprintf(`{"sites":{"site":{"rate_limit":{"delay_ms":%d}}}}`, delay.Milliseconds())
+			if err := os.WriteFile(filepath.Join(filepath.Dir(configPath()), "sites.json"), []byte(overlay), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sshSite(t, "standard")
+			setConfig(t, "rate_limits", map[string]any{})
+			save(t)
+			start := time.Now()
+			if _, _, err := runCLI(t, "-s", "site", "plugin", "activate", "demo"); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took < delay {
+				t.Errorf("the command started after %s, want at least the saved %s", took, delay)
+			}
+		})
+	}
+}
+
+// TestHostLimitWithoutAConnectionCountStillRuns checks that a saved host entry
+// which sets only a delay, or a count below one, does not stop every command.
+func TestHostLimitWithoutAConnectionCountStillRuns(t *testing.T) {
+	for name, count := range map[string]any{"missing": nil, "zero": 0, "negative": -1} {
+		t.Run(name, func(t *testing.T) {
+			sshSite(t, "standard")
+			entry := map[string]any{"delay": time.Millisecond}
+			if count != nil {
+				entry["max_conns"] = count
+			}
+			setConfig(t, "rate_limits", map[string]any{"127.0.0.1": entry})
+			done := make(chan error, 1)
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						done <- fmt.Errorf("panic: %v", r)
+					}
+				}()
+				done <- (&PluginActivateCmd{Plugin: "demo"}).Run(&Globals{Site: "site", NoCache: true})
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("the command never started")
 			}
 		})
 	}

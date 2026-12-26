@@ -85,7 +85,7 @@ Host *.example.com
     User wildcard
 
 Host realhost
-    HostName 1.2.3.4
+    HostName 192.0.2.30
 `
 	entries, err := ParseSSHConfigReader(strings.NewReader(sshConfig))
 	if err != nil {
@@ -459,6 +459,17 @@ func TestMatchGroup_BuiltinWPEngine(t *testing.T) {
 	}
 }
 
+func TestMatchGroup_BuiltinWPEngineIgnoresCase(t *testing.T) {
+	for _, site := range []*Site{
+		{Hostname: "DEMO.SSH.WPENGINE.NET", HostType: "standard"},
+		{Hostname: "192.0.2.20", HostType: "WPEngine"},
+	} {
+		if !MatchGroup(site, "wpengine", nil) {
+			t.Errorf("%s with type %s is missing from the wpengine group", site.Hostname, site.HostType)
+		}
+	}
+}
+
 func TestMatchGroup_UserDefined(t *testing.T) {
 	site := &Site{Alias: "mysite"}
 	userGroups := map[string][]string{
@@ -490,12 +501,17 @@ func TestDetectHostType(t *testing.T) {
 	}{
 		{
 			name:     "wpengine hostname",
-			site:     &Site{Hostname: "mysite.ssh.wpengine.net", HostType: "standard"},
+			site:     &Site{Hostname: "mysite.ssh.wpengine.net"},
 			expected: "wpengine",
 		},
 		{
+			name:     "explicit standard on a wpengine hostname",
+			site:     &Site{Hostname: "mysite.ssh.wpengine.net", HostType: "standard"},
+			expected: "standard",
+		},
+		{
 			name:     "explicit wpengine",
-			site:     &Site{Hostname: "1.2.3.4", HostType: "wpengine"},
+			site:     &Site{Hostname: "192.0.2.30", HostType: "wpengine"},
 			expected: "wpengine",
 		},
 		{
@@ -507,6 +523,16 @@ func TestDetectHostType(t *testing.T) {
 			name:     "unknown host",
 			site:     &Site{Hostname: "other.example.com", HostType: "standard"},
 			expected: "standard",
+		},
+		{
+			name:     "wpengine hostname in upper case",
+			site:     &Site{Hostname: "MYSITE.SSH.WPENGINE.NET"},
+			expected: "wpengine",
+		},
+		{
+			name:     "explicit wpengine in mixed case",
+			site:     &Site{Hostname: "192.0.2.30", HostType: "WPEngine"},
+			expected: "wpengine",
 		},
 		{
 			name:     "auto detect mode",

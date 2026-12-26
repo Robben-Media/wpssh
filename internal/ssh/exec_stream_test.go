@@ -25,7 +25,8 @@ type fakeCommand struct {
 }
 
 // newFakeSSHClient returns an SSHClient whose pooled connection for cfg/host
-// goes to an in-process SSH server answering exec requests from commands.
+// goes to an in-process SSH server answering exec requests from commands. With
+// nil commands the server never answers a session request.
 func newFakeSSHClient(t *testing.T, commands map[string]fakeCommand) (*SSHClient, ClientConfig, string) {
 	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -56,6 +57,9 @@ func newFakeSSHClient(t *testing.T, commands map[string]fakeCommand) (*SSHClient
 		defer conn.Close()
 		go ssh.DiscardRequests(reqs)
 		for newCh := range chans {
+			if commands == nil {
+				continue
+			}
 			ch, chReqs, acceptErr := newCh.Accept()
 			if acceptErr != nil {
 				continue
@@ -192,4 +196,34 @@ func TestExecWithStdin(t *testing.T) {
 			t.Fatalf("remote read %q", res.Stdout)
 		}
 	})
+}
+
+// TestExecGivesUpOnAnUnansweredSession checks that a server which logs a client
+// in and then ignores its session request holds Exec no longer than the
+// caller's deadline, and that the host's slot is free again after it.
+func TestExecGivesUpOnAnUnansweredSession(t *testing.T) {
+	client, cfg, host := newFakeSSHClient(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Exec(ctx, cfg, host, "wp core version")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want the deadline", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting long after the deadline")
+	}
+
+	free, cancelFree := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelFree()
+	release, err := client.pool.limiter.Acquire(free, host)
+	if err != nil {
+		t.Fatalf("the host's only slot is still taken: %v", err)
+	}
+	release()
 }

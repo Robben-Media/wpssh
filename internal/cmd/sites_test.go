@@ -1,10 +1,20 @@
 package cmd
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+
+	"github.com/builtbyrobben/wpssh/internal/registry"
 )
 
 // TestSitesDryRunKeepsOverlay checks that previewing sites add and remove
@@ -62,7 +72,7 @@ func TestSitesCommandsRefuseIgnoredSelectors(t *testing.T) {
 		"groups": {"sites", "groups"},
 		"add":    {"sites", "add", "site", "--wp-path=~/other"},
 		"remove": {"sites", "remove", "site"},
-		"test":   {"sites", "test", "site"},
+		"test":   {"--dry-run", "sites", "test", "site"},
 	}
 	refused := map[string][]string{
 		"list with sites":       {"--sites=site", "sites", "list"},
@@ -276,6 +286,75 @@ func TestSitesCommandsChangeBothFilesOrNone(t *testing.T) {
 	}
 }
 
+// TestSitesCommandsAtTheSameMoment checks that several sites add and sites
+// remove runs at once keep each other's changes, with one sites.json file and
+// with two.
+func TestSitesCommandsAtTheSameMoment(t *testing.T) {
+	const runs = 10
+	alias := func(kind string, i int) string { return fmt.Sprintf("%s-%d", kind, i) }
+	for _, two := range []bool{false, true} {
+		t.Run(fmt.Sprintf("two files %v", two), func(t *testing.T) {
+			saved := registry.Metadata{Sites: map[string]registry.SiteOverlay{}}
+			for i := range runs {
+				saved.Sites[alias("known", i)] = registry.SiteOverlay{Groups: []string{"g"}}
+				saved.Sites[alias("gone", i)] = registry.SiteOverlay{WPPath: "~/gone"}
+			}
+			data, err := json.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := twoSitesFiles(t, "{}", "{}")
+			for _, file := range files {
+				if err := os.WriteFile(file, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			paths := files[:]
+			if !two {
+				t.Setenv("XDG_CONFIG_HOME", "")
+				paths = files[1:]
+			}
+
+			commands := make([]func(*Globals) error, 0, 3*runs)
+			for i := range runs {
+				commands = append(commands,
+					(&SitesAddCmd{Alias: alias("known", i), WPPath: "~/staging"}).Run,
+					(&SitesAddCmd{Alias: alias("new", i), WPPath: "~/staging"}).Run,
+					(&SitesRemoveCmd{Alias: alias("gone", i)}).Run)
+			}
+			if _, err := stdoutOf(t, func() error {
+				errs := make([]error, len(commands))
+				var wg sync.WaitGroup
+				for i, run := range commands {
+					wg.Go(func() { errs[i] = run(&Globals{}) })
+				}
+				wg.Wait()
+				return errors.Join(errs...)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			for n, path := range paths {
+				got, err := registry.LoadMetadata(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := range runs {
+					if o := got.Sites[alias("known", i)]; o.WPPath != "~/staging" || len(o.Groups) != 1 {
+						t.Errorf("file %d: %s = %+v, want the new path and the old group", n, alias("known", i), o)
+					}
+					if o := got.Sites[alias("new", i)]; n == 0 && o.WPPath != "~/staging" {
+						t.Errorf("file %d lost the path of %s", n, alias("new", i))
+					}
+					if _, ok := got.Sites[alias("gone", i)]; ok {
+						t.Errorf("file %d: %s is back", n, alias("gone", i))
+					}
+				}
+			}
+		})
+	}
+}
+
 // TestSitesFilesThatAreOneFile checks both commands when the directory under
 // XDG_CONFIG_HOME is a link to the one in ~/.config.
 func TestSitesFilesThatAreOneFile(t *testing.T) {
@@ -359,5 +438,168 @@ func TestSitesFileBehindABrokenLinkStopsTheCommand(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestSitesGroupsListsEveryGroup checks that a group from setup is listed with
+// its members, next to the built-in ones and those from site metadata.
+func TestSitesGroupsListsEveryGroup(t *testing.T) {
+	fakeSite(t, "standard")
+	setConfig(t, "groups", map[string]any{"mine": map[string]any{"aliases": []string{"site"}}, "empty": map[string]any{}})
+	if _, _, err := runCLI(t, "sites", "add", "site", "--add-group=clients"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := runCLI(t, "--json", "sites", "groups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counts map[string]int
+	if err := json.Unmarshal([]byte(out), &counts); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := map[string]int{"all": 1, "clients": 1, "empty": 0, "mine": 1, "prime-vps": 1, "wpengine": 0}
+	if !maps.Equal(counts, want) {
+		t.Errorf("groups = %v, want %v", counts, want)
+	}
+
+	if out, _, err := runCLI(t, "sites", "groups"); err != nil || !regexp.MustCompile(`(?m)^mine +1$`).MatchString(out) {
+		t.Errorf("table = %q, %v; want the group mine with 1 site", out, err)
+	}
+}
+
+// TestSitesJSONHoldsTheAskedFields checks that --fields limits the JSON of
+// sites list and sites show, and that without it every field is there.
+func TestSitesJSONHoldsTheAskedFields(t *testing.T) {
+	fakeSite(t, "standard")
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"sites", "list"}, `[{"Alias":"site","Port":22}]`},
+		{[]string{"sites", "show", "site"}, `{"Alias":"site","Port":22}`},
+	} {
+		out, _, err := runCLI(t, append([]string{"--json", "--fields=alias,port"}, tc.argv...)...)
+		var got bytes.Buffer
+		if err != nil || json.Compact(&got, []byte(out)) != nil || strings.TrimSpace(got.String()) != tc.want {
+			t.Errorf("%v = %s, %v; want %s", tc.argv, out, err, tc.want)
+		}
+		if out, _, err := runCLI(t, append([]string{"--json"}, tc.argv...)...); err != nil || !strings.Contains(out, `"Hostname": "192.0.2.10"`) {
+			t.Errorf("%v without --fields = %s, %v; want every field", tc.argv, out, err)
+		}
+	}
+}
+
+// TestHostTypeIgnoresCase checks that sites list finds a WP Engine site in its
+// group and names its type, however the type or the hostname is spelled.
+func TestHostTypeIgnoresCase(t *testing.T) {
+	for name, tc := range map[string]struct{ hostType, hostname string }{
+		"saved type": {"WPEngine", "192.0.2.10"},
+		"hostname":   {"auto", "MYSITE.SSH.WPENGINE.NET"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeSite(t, tc.hostType)
+			config := "Host site\n  HostName " + tc.hostname + "\n  User u\n"
+			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "config"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if out, _, err := runCLI(t, "sites", "list", "--group=wpengine"); err != nil || !regexp.MustCompile(`(?m)^site .* wpengine `).MatchString(out) {
+				t.Errorf("sites list --group=wpengine = %q, %v; want the site", out, err)
+			}
+			if _, preview, err := runCLI(t, "-s", "site", "--dry-run", "option", "update", "blogname", "My Site"); err == nil {
+				t.Errorf("sent a value that WP Engine changes: %q", preview)
+			}
+		})
+	}
+}
+
+// TestSavedStandardTypeIsKept checks that sites add --host-type=standard holds
+// for a WP Engine hostname too, and that the checks for its gateway stay on.
+func TestSavedStandardTypeIsKept(t *testing.T) {
+	fakeSite(t, "auto")
+	config := "Host site\n  HostName demo.ssh.wpengine.net\n  User u\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "config"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hostType := func(want string) {
+		t.Helper()
+		if out, _, err := runCLI(t, "sites", "show", "site"); err != nil || !regexp.MustCompile(`Host Type: +`+want+`\n`).MatchString(out) {
+			t.Errorf("sites show = %q, %v; want type %s", out, err, want)
+		}
+	}
+	refuses := func() {
+		t.Helper()
+		for _, argv := range [][]string{
+			{"option", "update", "blogname", "My Site"},
+			{"raw", "option", "update", "blogname", "'$(id)'"},
+		} {
+			if _, preview, err := runCLI(t, append([]string{"-s", "site", "--dry-run"}, argv...)...); err == nil {
+				t.Errorf("sent a value that the gateway changes: %q", preview)
+			}
+		}
+	}
+
+	hostType("wpengine")
+	refuses()
+	if _, _, err := runCLI(t, "sites", "add", "site", "--host-type=standard"); err != nil {
+		t.Fatal(err)
+	}
+	hostType("standard")
+	refuses()
+}
+
+// TestSitesListWithoutAMatchIsAnEmptyList checks the JSON for a group that no
+// site is in.
+func TestSitesListWithoutAMatchIsAnEmptyList(t *testing.T) {
+	fakeSite(t, "standard")
+	if out, _, err := runCLI(t, "--json", "sites", "list", "--group=none"); err != nil || out != "[]\n" {
+		t.Errorf("sites list = %q, %v; want []", out, err)
+	}
+}
+
+// TestSitesTestLogsIn checks that sites test logs in to the site, and fails
+// when the login or the command on the site does.
+func TestSitesTestLogsIn(t *testing.T) {
+	delay := testAllDelay
+	testAllDelay = 0
+	t.Cleanup(func() { testAllDelay = delay })
+
+	var status atomic.Uint32
+	execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "", status.Load() })
+	file := filepath.Join(os.Getenv("HOME"), ".ssh", "config")
+	entries, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing listens on port 1.
+	entries = append(entries, "Host offline\n  HostName 127.0.0.1\n  Port 1\n  User u\n"...)
+	if err := os.WriteFile(file, entries, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, _, err := runCLI(t, "--json", "sites", "test", "site"); err != nil || !strings.Contains(out, `"status": "ok"`) {
+		t.Errorf("site: %q, %v; want ok", out, err)
+	}
+	if got := len(execs()); got != 1 {
+		t.Errorf("the server ran %d commands, want 1", got)
+	}
+	if out, _, err := runCLI(t, "--json", "sites", "test", "offline"); err == nil || !strings.Contains(out, `"status": "failed"`) {
+		t.Errorf("offline: %q, %v; want a failure", out, err)
+	}
+	out, _, err := runCLI(t, "--plain", "sites", "test", "--all")
+	if err == nil || !strings.Contains(out, "site\t127.0.0.1\tok") || !strings.Contains(out, "offline\t127.0.0.1\tfailed") {
+		t.Errorf("--all: %q, %v; want both outcomes and an error", out, err)
+	}
+	if _, _, err := runCLI(t, "sites", "test", "site", "--all"); err == nil {
+		t.Error("an alias with --all was accepted")
+	}
+
+	status.Store(1)
+	if out, _, err := runCLI(t, "--json", "sites", "test", "site"); err == nil || !strings.Contains(out, `"status": "failed"`) {
+		t.Errorf("failing command: %q, %v; want a failure", out, err)
+	}
+	before := len(execs())
+	if _, preview, err := runCLI(t, "--dry-run", "sites", "test", "--all"); err != nil || !strings.Contains(preview, "offline") || len(execs()) != before {
+		t.Errorf("dry run: %q, %v; want a list and no login", preview, err)
 	}
 }

@@ -50,7 +50,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	var cfg Config
+	// Only a lifetime or limit that the file leaves out takes its default. A
+	// lifetime of zero means "don't reuse".
+	cfg := Config{CacheTTLs: defaults.CacheTTLs, DefaultRateLimit: defaults.DefaultRateLimit}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
@@ -90,9 +92,6 @@ func mergeConfig(defaults, user Config) Config {
 	}
 	if user.DefaultRateLimit.MaxConns == 0 {
 		user.DefaultRateLimit = defaults.DefaultRateLimit
-	}
-	if user.CacheTTLs == (CacheTTLConfig{}) {
-		user.CacheTTLs = defaults.CacheTTLs
 	}
 	if user.Groups == nil {
 		user.Groups = defaults.Groups

@@ -29,7 +29,11 @@ type PostGetCmd struct {
 	ID int `arg:"" help:"Post ID"`
 }
 type PostUpdateCmd struct {
-	ID int `arg:"" help:"Post ID"`
+	ID          int     `arg:"" help:"Post ID"`
+	PostTitle   *string `help:"New title" name:"post_title" env:"-"`
+	PostContent *string `help:"New content" name:"post_content" env:"-"`
+	PostExcerpt *string `help:"New excerpt" name:"post_excerpt" env:"-"`
+	PostName    *string `help:"New slug" name:"post_name" env:"-"`
 }
 type PostDeleteCmd struct {
 	ID    int  `arg:"" help:"Post ID"`
@@ -129,7 +133,7 @@ func (c *PostGetCmd) Run(g *Globals) error {
 
 	result, err := rc.ExecWP(context.Background(), site,
 		wpcli.New("post", "get").Arg(fmt.Sprint(c.ID)).Format("json"))
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {
@@ -143,7 +147,13 @@ func (c *PostGetCmd) Run(g *Globals) error {
 }
 
 func (c *PostUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, wpcli.New("post", "update").Arg(fmt.Sprint(c.ID)))
+	cmd, err := withFields(wpcli.New("post", "update").Arg(fmt.Sprint(c.ID)),
+		field{"post_title", c.PostTitle}, field{"post_content", c.PostContent},
+		field{"post_excerpt", c.PostExcerpt}, field{"post_name", c.PostName})
+	if err != nil {
+		return err
+	}
+	return execPassthrough(g, cmd)
 }
 
 func (c *PostDeleteCmd) Run(g *Globals) error {

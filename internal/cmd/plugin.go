@@ -121,7 +121,7 @@ func (c *PluginListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(plugins); err == nil {
-		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins, cache.TTLPlugins)
+		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins)
 	}
 
 	return rc.Formatter.Format(plugins)
@@ -302,7 +302,7 @@ func (c *PluginGetCmd) Run(g *Globals) error {
 
 	cmd := wpcli.New("plugin", "get").Arg(c.Plugin).Format("json")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {
@@ -317,53 +317,11 @@ func (c *PluginGetCmd) Run(g *Globals) error {
 }
 
 func (c *PluginIsActiveCmd) Run(g *Globals) error {
-	rc, err := NewRunContext(g)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
-	site, err := rc.ResolveSite()
-	if err != nil {
-		return err
-	}
-
-	cmd := wpcli.New("plugin", "is-active").Arg(c.Plugin)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
-		return err
-	}
-	if result.ExitCode != 0 {
-		fmt.Fprintf(rc.Stdout, "Plugin %s is not active.\n", c.Plugin)
-	} else {
-		fmt.Fprintf(rc.Stdout, "Plugin %s is active.\n", c.Plugin)
-	}
-	return nil
+	return execBoolCheck(g, "plugin", "is-active", c.Plugin, "Plugin")
 }
 
 func (c *PluginIsInstalledCmd) Run(g *Globals) error {
-	rc, err := NewRunContext(g)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
-	site, err := rc.ResolveSite()
-	if err != nil {
-		return err
-	}
-
-	cmd := wpcli.New("plugin", "is-installed").Arg(c.Plugin)
-	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
-		return err
-	}
-	if result.ExitCode != 0 {
-		fmt.Fprintf(rc.Stdout, "Plugin %s is not installed.\n", c.Plugin)
-	} else {
-		fmt.Fprintf(rc.Stdout, "Plugin %s is installed.\n", c.Plugin)
-	}
-	return nil
+	return execBoolCheck(g, "plugin", "is-installed", c.Plugin, "Plugin")
 }
 
 func (c *PluginStatusCmd) Run(g *Globals) error {

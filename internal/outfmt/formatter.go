@@ -1,9 +1,6 @@
 package outfmt
 
-import (
-	"io"
-	"os"
-)
+import "io"
 
 // Formatter dispatches output formatting based on configured flags.
 type Formatter struct {
@@ -11,16 +8,6 @@ type Formatter struct {
 	Plain  bool
 	Fields string // comma-separated field names
 	Writer io.Writer
-}
-
-// New creates a Formatter with the given options writing to stdout.
-func New(jsonFlag, plainFlag bool, fields string) *Formatter {
-	return &Formatter{
-		JSON:   jsonFlag,
-		Plain:  plainFlag,
-		Fields: fields,
-		Writer: os.Stdout,
-	}
 }
 
 // NewWithWriter creates a Formatter writing to a specific writer.

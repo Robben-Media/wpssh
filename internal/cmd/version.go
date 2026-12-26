@@ -3,7 +3,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -21,24 +20,24 @@ func (c *VersionCmd) Run(globals *Globals) error {
 			"commit":  c.Commit,
 			"date":    c.Date,
 		}
-		enc := json.NewEncoder(os.Stdout)
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(out)
 	}
 
 	if globals.Plain {
-		fmt.Println(strings.Join([]string{c.Version, c.Commit, c.Date}, "\t"))
+		fmt.Fprintln(stdout, strings.Join([]string{c.Version, c.Commit, c.Date}, "\t"))
 		return nil
 	}
 
-	fmt.Printf("wpgo %s", c.Version)
+	fmt.Fprintf(stdout, "wpgo %s", c.Version)
 	if c.Commit != "" {
-		fmt.Printf(" (%s", c.Commit)
+		fmt.Fprintf(stdout, " (%s", c.Commit)
 		if c.Date != "" {
-			fmt.Printf(" %s", c.Date)
+			fmt.Fprintf(stdout, " %s", c.Date)
 		}
-		fmt.Printf(")")
+		fmt.Fprintf(stdout, ")")
 	}
-	fmt.Println()
+	fmt.Fprintln(stdout)
 	return nil
 }

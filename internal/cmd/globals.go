@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/alecthomas/kong"
+
+	"github.com/builtbyrobben/wpssh/internal/config"
 )
 
 // Globals holds flags that are available to every command.
@@ -24,13 +26,33 @@ type Globals struct {
 	given map[string]bool // flag name → given, see AfterApply
 }
 
+// Values of the saved default_format. The third is "table".
+const (
+	formatJSON  = "json"
+	formatPlain = "plain"
+)
+
 // AfterApply notes which flags were given, on the command line or through a
 // WPGO_ variable. A script that passes an empty variable gives the flag too.
+//
+// It also applies the saved output format when no format flag was given. It
+// leaves a config that does not load to the commands that need one, so help
+// and version keep working.
 func (g *Globals) AfterApply(ctx *kong.Context) error {
 	g.given = map[string]bool{}
 	for _, f := range ctx.Flags() {
 		g.given[f.Name] = f.Set
 	}
+
+	if g.JSON || g.Plain {
+		return nil
+	}
+	cfg, err := config.Load(config.DefaultPaths().ConfigFile())
+	if err != nil {
+		return nil
+	}
+	g.JSON = cfg.DefaultFormat == formatJSON
+	g.Plain = cfg.DefaultFormat == formatPlain
 	return nil
 }
 

@@ -50,15 +50,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		return nil, fmt.Errorf("build registry: %w", err)
 	}
 
-	// Build rate limiter with config.
-	hostConfigs := make(map[string]internalssh.HostConfig)
-	for host, rl := range cfg.RateLimits {
-		hostConfigs[host] = internalssh.HostConfig{
-			Delay:    rl.Delay,
-			MaxConns: rl.MaxConns,
-		}
-	}
-	limiter := internalssh.NewRateLimiter(hostConfigs)
+	limiter := internalssh.NewRateLimiter(adapter.HostConfigs(cfg, reg.List()))
 	pool := internalssh.NewPool(limiter, 5*time.Minute)
 	sshClient := internalssh.NewSSHClient(pool)
 
@@ -73,7 +65,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		}
 	}
 
-	formatter := outfmt.New(g.JSON, g.Plain, g.Fields)
+	formatter := outfmt.NewWithWriter(g.JSON, g.Plain, g.Fields, stdout)
 
 	return &RunContext{
 		Registry:  reg,
@@ -82,7 +74,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		Cache:     cacheStore,
 		Formatter: formatter,
 		Globals:   g,
-		Stdout:    os.Stdout,
+		Stdout:    stdout,
 		Stderr:    os.Stderr,
 	}, nil
 }
@@ -184,8 +176,9 @@ func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) stri
 	if err != nil || entry == nil {
 		return ""
 	}
-	// Check TTL expiry.
-	if time.Since(entry.FetchedAt) > time.Duration(entry.TTLSeconds)*time.Second {
+	// The cache ends an entry after the lifetime it was stored with. The
+	// configured one may have become shorter since then.
+	if time.Since(entry.FetchedAt) >= cacheTTL(rc.Config.CacheTTLs, entry.Category) {
 		return ""
 	}
 	if rc.Globals.Verbose {
@@ -194,8 +187,9 @@ func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) stri
 	return entry.Data
 }
 
-// CacheSet stores a result in the cache. Handles nil cache gracefully.
-func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string, ttlSeconds int) {
+// CacheSet stores a result for as long as the config's cache_ttls gives its
+// category. Handles nil cache gracefully.
+func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string) {
 	if rc.Cache == nil {
 		return
 	}
@@ -205,7 +199,7 @@ func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, da
 		Command:    command,
 		Data:       data,
 		FetchedAt:  time.Now(),
-		TTLSeconds: ttlSeconds,
+		TTLSeconds: int(cacheTTL(rc.Config.CacheTTLs, category).Seconds()),
 		Category:   category,
 	}
 	if err := rc.Cache.Set(entry); err != nil && rc.Globals.Verbose {
@@ -213,8 +207,37 @@ func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, da
 	}
 }
 
+func cacheTTL(ttls config.CacheTTLConfig, category string) time.Duration {
+	switch category {
+	case cache.CategoryPlugins:
+		return ttls.Plugins
+	case cache.CategoryThemes:
+		return ttls.Themes
+	case cache.CategoryCore:
+		return ttls.Core
+	case cache.CategoryUsers:
+		return ttls.Users
+	default:
+		return 0
+	}
+}
+
 // CacheInvalidate invalidates cache entries for a site. Handles nil cache.
+// With --no-cache it still does so, because a later command without that flag
+// would answer from an outdated entry.
 func (rc *RunContext) CacheInvalidate(siteAlias string, categories []string) {
+	if path := config.DefaultPaths().CacheDB(); rc.Globals.NoCache && !rc.Globals.DryRun && rc.Cache == nil && fileExists(path) {
+		c, err := cache.New(path)
+		if err != nil {
+			fmt.Fprintf(rc.Stderr, "warning: stored results of %s may be outdated: %v\n", siteAlias, err)
+			return
+		}
+		defer c.Close()
+		if err := c.Invalidate(siteAlias, categories); err != nil {
+			fmt.Fprintf(rc.Stderr, "warning: stored results of %s may be outdated: %v\n", siteAlias, err)
+		}
+		return
+	}
 	if rc.Cache == nil {
 		return
 	}

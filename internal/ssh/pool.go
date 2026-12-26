@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -257,7 +258,7 @@ func (p *Pool) reapIdle() bool {
 
 // dial creates a new SSH connection using the provided config.
 func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Client, error) {
-	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
 	// Build auth methods.
 	var authMethods []ssh.AuthMethod
@@ -276,10 +277,22 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 		}
 	}
 
-	// Try SSH agent.
-	signers, err := AgentSigners()
-	if err == nil && len(signers) > 0 {
-		authMethods = append(authMethods, ssh.PublicKeys(signers...))
+	// Try SSH agent. It signs during the handshake below, so its connection
+	// stays open until dial returns. It has the same limits as the server, because
+	// an agent can wait for someone to confirm.
+	limit := func(conn net.Conn) {
+		if cfg.ConnectTimeout > 0 {
+			_ = conn.SetDeadline(time.Now().Add(cfg.ConnectTimeout))
+		}
+	}
+	ag, agentConn, err := agentClient()
+	if err == nil && ag != nil {
+		defer agentConn.Close()
+		defer context.AfterFunc(ctx, func() { agentConn.Close() })()
+		limit(agentConn)
+		if signers, err := ag.Signers(); err == nil && len(signers) > 0 {
+			authMethods = append(authMethods, ssh.PublicKeys(signers...))
+		}
 	}
 
 	if len(authMethods) == 0 {
@@ -311,11 +324,22 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
 
+	// NewClientConn takes no context and ignores sshCfg.Timeout, so bound the
+	// handshake through the connections themselves.
+	limit(conn)
+	if agentConn != nil {
+		limit(agentConn)
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, sshCfg)
+	if !stop() {
+		err = ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("ssh handshake %s: %w", addr, err)
 	}
+	_ = conn.SetDeadline(time.Time{})
 
 	return ssh.NewClient(sshConn, chans, reqs), nil
 }

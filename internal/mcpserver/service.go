@@ -52,11 +52,8 @@ func NewService() (Service, error) {
 		return nil, fmt.Errorf("load site registry: %w", err)
 	}
 
-	hostConfigs := make(map[string]internalssh.HostConfig, len(cfg.RateLimits))
-	for host, rl := range cfg.RateLimits {
-		hostConfigs[host] = internalssh.HostConfig{Delay: rl.Delay, MaxConns: rl.MaxConns}
-	}
-	pool := internalssh.NewVerifiedPool(internalssh.NewRateLimiter(hostConfigs), 5*time.Minute)
+	limiter := internalssh.NewRateLimiter(adapter.HostConfigs(cfg, reg.List()))
+	pool := internalssh.NewVerifiedPool(limiter, 5*time.Minute)
 
 	return &liveService{registry: reg, ssh: internalssh.NewSSHClient(pool)}, nil
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
+	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/safety"
 )
 
@@ -25,7 +26,15 @@ func (c *SetupCmd) Run(g *Globals) error {
 	if err := g.checkOneSite(); err != nil {
 		return err
 	}
-	return c.runWithIO(g, os.Stdin, os.Stdout)
+	return c.runWithIO(g, os.Stdin, stdout)
+}
+
+// setupResult is the JSON form of what setup did. Status is "saved",
+// "unchanged" or "dry-run".
+type setupResult struct {
+	Status string         `json:"status"`
+	Path   string         `json:"path"`
+	Config *config.Config `json:"config"`
 }
 
 func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
@@ -49,20 +58,34 @@ func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 	interactive := safety.IsTTY() && !c.NonInteractive && !g.Yes
 
 	if interactive {
-		interactiveChanged, err := runInteractiveSetup(cfg, in, out)
+		prompts := out
+		if g.JSON {
+			prompts = os.Stderr
+		}
+		interactiveChanged, err := runInteractiveSetup(cfg, in, prompts)
 		if err != nil {
 			return err
 		}
 		changed = changed || interactiveChanged
 	}
 
+	asJSON := func(status string) error {
+		return outfmt.NewWithWriter(true, false, g.Fields, out).Format(setupResult{status, cfgPath, cfg})
+	}
+
 	exists := fileExists(cfgPath)
 	if !changed && exists {
+		if g.JSON {
+			return asJSON("unchanged")
+		}
 		fmt.Fprintf(out, "No changes made. Existing config: %s\n", cfgPath)
 		return nil
 	}
 
 	if g.DryRun {
+		if g.JSON {
+			return asJSON("dry-run")
+		}
 		fmt.Fprintf(out, "[dry-run] Would save config: %s\n", cfgPath)
 		printSetupSummary(out, cfg)
 		return nil
@@ -72,6 +95,9 @@ func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 		return err
 	}
 
+	if g.JSON {
+		return asJSON("saved")
+	}
 	fmt.Fprintf(out, "Saved config: %s\n", cfgPath)
 	printSetupSummary(out, cfg)
 	return nil
@@ -88,7 +114,11 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 	if ok, err := p.yesNo("Configure default site alias?", cfg.DefaultSite == ""); err != nil {
 		return false, err
 	} else if ok {
-		val, err := p.input("Default site alias (blank to clear)", cfg.DefaultSite)
+		label := "Default site alias"
+		if cfg.DefaultSite != "" {
+			label += fmt.Sprintf(" (now %s, blank to clear)", cfg.DefaultSite)
+		}
+		val, err := p.input(label, "")
 		if err != nil {
 			return false, err
 		}
@@ -102,7 +132,7 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 	if ok, err := p.yesNo("Configure default output format?", true); err != nil {
 		return false, err
 	} else if ok {
-		format, err := p.choice("Default format", cfg.DefaultFormat, []string{"table", "json", "plain"})
+		format, err := p.choice("Default format", cfg.DefaultFormat, []string{"table", formatJSON, formatPlain})
 		if err != nil {
 			return false, err
 		}
@@ -205,7 +235,7 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 
 			aliases := parseCSV(aliasesRaw)
 			cfg.Groups[name] = config.GroupConfig{Aliases: aliases}
-			if !equalStringSlice(existing.Aliases, aliases) {
+			if !ok || !equalStringSlice(existing.Aliases, aliases) {
 				changed = true
 			}
 		}
@@ -237,10 +267,10 @@ func normalizeFormat(v string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "table":
 		return "table", true
-	case "json":
-		return "json", true
-	case "plain":
-		return "plain", true
+	case formatJSON:
+		return formatJSON, true
+	case formatPlain:
+		return formatPlain, true
 	default:
 		return "", false
 	}

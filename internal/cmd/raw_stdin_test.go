@@ -34,6 +34,22 @@ func sshSite(t *testing.T, hostType string) (execs func() []remoteExec) {
 // for each command.
 func sshSiteReplying(t *testing.T, hostType string, reply func(command string) (stdout string, status uint32)) (execs func() []remoteExec) {
 	t.Helper()
+	return sshSiteAnswering(t, hostType, func(command string) remoteAnswer {
+		stdout, status := reply(command)
+		return remoteAnswer{stdout: stdout, status: status}
+	})
+}
+
+// remoteAnswer is what the fake SSH server returns for one command.
+type remoteAnswer struct {
+	stdout, stderr string
+	status         uint32
+}
+
+// sshSiteAnswering is sshSite with the full answer the server gives for each
+// command.
+func sshSiteAnswering(t *testing.T, hostType string, answer func(command string) remoteAnswer) (execs func() []remoteExec) {
+	t.Helper()
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -86,9 +102,10 @@ func sshSiteReplying(t *testing.T, hostType string, reply func(command string) (
 							mu.Lock()
 							got = append(got, remoteExec{payload.Command, string(in)})
 							mu.Unlock()
-							stdout, status := reply(payload.Command)
-							_, _ = ch.Write([]byte(stdout))
-							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
+							a := answer(payload.Command)
+							_, _ = ch.Write([]byte(a.stdout))
+							_, _ = ch.Stderr().Write([]byte(a.stderr))
+							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{a.status}))
 							return
 						}
 					}()

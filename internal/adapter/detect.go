@@ -26,6 +26,15 @@ func ForSite(site *registry.Site) Adapter {
 	}
 }
 
+// BehindGateway reports whether commands for site pass through WP Engine's SSH
+// gateway, which parses them a second time. The hostname alone settles that,
+// so a host_type of "standard" does not turn the checks for it off.
+func BehindGateway(site *registry.Site) bool {
+	_, saved := ForSite(site).(*WPEngineAdapter)
+	_, detected := detectFromHostname(site.Hostname).(*WPEngineAdapter)
+	return saved || detected
+}
+
 // detectFromHostname determines the adapter from hostname patterns.
 func detectFromHostname(hostname string) Adapter {
 	hostname = strings.ToLower(hostname)

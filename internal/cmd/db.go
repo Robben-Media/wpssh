@@ -91,6 +91,11 @@ func (c *DBQueryCmd) Run(g *Globals) error {
 	if err != nil {
 		return err
 	}
+	// Any statement can change any table, also one before the statement that failed.
+	rc.CacheInvalidate(site.Alias, []string{
+		cache.CategoryPlugins, cache.CategoryThemes, cache.CategoryCore,
+		cache.CategoryUsers, cache.CategoryOptions, cache.CategorySnapshot,
+	})
 	if result.ExitCode != 0 {
 		return fmt.Errorf("wp db query: %s", result.Stderr)
 	}

@@ -1,14 +1,19 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/builtbyrobben/wpssh/internal/adapter"
 	"github.com/builtbyrobben/wpssh/internal/config"
+	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/registry"
+	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
 )
 
 type SitesCmd struct {
@@ -58,30 +63,25 @@ func (c *SitesListCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		data, err := json.MarshalIndent(sites, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(data))
-		return nil
+		return outfmt.NewWithWriter(true, false, globals.Fields, stdout).Format(sites)
 	}
 
 	if len(sites) == 0 {
-		fmt.Println("No sites found.")
+		fmt.Fprintln(stdout, "No sites found.")
 		return nil
 	}
 
 	// Table output.
-	fmt.Printf("%-20s %-30s %-10s %-12s %s\n", "ALIAS", "HOSTNAME", "PORT", "TYPE", "GROUPS")
-	fmt.Printf("%-20s %-30s %-10s %-12s %s\n", "-----", "--------", "----", "----", "------")
+	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "ALIAS", "HOSTNAME", "PORT", "TYPE", "GROUPS")
+	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "-----", "--------", "----", "----", "------")
 	for _, s := range sites {
 		groups := "-"
 		if len(s.Groups) > 0 {
 			groups = strings.Join(s.Groups, ", ")
 		}
-		fmt.Printf("%-20s %-30s %-10d %-12s %s\n", s.Alias, s.Hostname, s.Port, s.HostType, groups)
+		fmt.Fprintf(stdout, "%-20s %-30s %-10d %-12s %s\n", s.Alias, s.Hostname, s.Port, s.HostType, groups)
 	}
-	fmt.Printf("\nTotal: %d sites\n", len(sites))
+	fmt.Fprintf(stdout, "\nTotal: %d sites\n", len(sites))
 	return nil
 }
 
@@ -104,32 +104,27 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		data, err := json.MarshalIndent(site, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(data))
-		return nil
+		return outfmt.NewWithWriter(true, false, globals.Fields, stdout).Format(site)
 	}
 
-	fmt.Printf("Alias:          %s\n", site.Alias)
-	fmt.Printf("Hostname:       %s\n", site.Hostname)
-	fmt.Printf("Port:           %d\n", site.Port)
-	fmt.Printf("User:           %s\n", site.User)
-	fmt.Printf("Identity File:  %s\n", site.IdentityFile)
-	fmt.Printf("WP Path:        %s\n", site.WPPath)
-	fmt.Printf("Host Type:      %s\n", site.HostType)
-	fmt.Printf("Canonical Host: %s\n", site.CanonicalHost)
+	fmt.Fprintf(stdout, "Alias:          %s\n", site.Alias)
+	fmt.Fprintf(stdout, "Hostname:       %s\n", site.Hostname)
+	fmt.Fprintf(stdout, "Port:           %d\n", site.Port)
+	fmt.Fprintf(stdout, "User:           %s\n", site.User)
+	fmt.Fprintf(stdout, "Identity File:  %s\n", site.IdentityFile)
+	fmt.Fprintf(stdout, "WP Path:        %s\n", site.WPPath)
+	fmt.Fprintf(stdout, "Host Type:      %s\n", site.HostType)
+	fmt.Fprintf(stdout, "Canonical Host: %s\n", site.CanonicalHost)
 	if len(site.Groups) > 0 {
-		fmt.Printf("Groups:         %s\n", strings.Join(site.Groups, ", "))
+		fmt.Fprintf(stdout, "Groups:         %s\n", strings.Join(site.Groups, ", "))
 	}
 	if len(site.Tags) > 0 {
 		for k, v := range site.Tags {
-			fmt.Printf("Tag [%s]:       %s\n", k, v)
+			fmt.Fprintf(stdout, "Tag [%s]:       %s\n", k, v)
 		}
 	}
 	if site.RateLimit != nil {
-		fmt.Printf("Rate Limit:     delay=%s, max_conns=%d\n", site.RateLimit.Delay, site.RateLimit.MaxConns)
+		fmt.Fprintf(stdout, "Rate Limit:     delay=%s, max_conns=%d\n", site.RateLimit.Delay, site.RateLimit.MaxConns)
 	}
 	return nil
 }
@@ -145,21 +140,10 @@ func (c *SitesGroupsCmd) Run(globals *Globals) error {
 		return err
 	}
 
-	// Collect all group names: built-in + from site metadata.
-	groupCounts := make(map[string]int)
-	for _, g := range registry.BuiltinGroups() {
-		groupCounts[g.Name] = 0
-	}
-	for _, site := range reg.List() {
-		for _, g := range site.Groups {
-			groupCounts[g] = 0
-		}
-	}
-
-	// Count members per group.
-	for name := range groupCounts {
-		members := reg.Filter(registry.FilterOptions{Group: name})
-		groupCounts[name] = len(members)
+	names := reg.GroupNames()
+	groupCounts := make(map[string]int, len(names))
+	for _, name := range names {
+		groupCounts[name] = len(reg.Filter(registry.FilterOptions{Group: name}))
 	}
 
 	if globals.JSON {
@@ -167,14 +151,14 @@ func (c *SitesGroupsCmd) Run(globals *Globals) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(data))
+		fmt.Fprintln(stdout, string(data))
 		return nil
 	}
 
-	fmt.Printf("%-20s %s\n", "GROUP", "SITES")
-	fmt.Printf("%-20s %s\n", "-----", "-----")
-	for name, count := range groupCounts {
-		fmt.Printf("%-20s %d\n", name, count)
+	fmt.Fprintf(stdout, "%-20s %s\n", "GROUP", "SITES")
+	fmt.Fprintf(stdout, "%-20s %s\n", "-----", "-----")
+	for _, name := range names {
+		fmt.Fprintf(stdout, "%-20s %d\n", name, groupCounts[name])
 	}
 	return nil
 }
@@ -195,6 +179,11 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 		if err := paths.EnsureDirs(); err != nil {
 			return err
 		}
+		unlock, err := registry.LockMetadata(paths.SitesFiles()...)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 
 	// Save to the first file, and to another one that also knows the site, so
@@ -229,7 +218,7 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
-	fmt.Printf("Updated metadata for %s\n", c.Alias)
+	fmt.Fprintf(stdout, "Updated metadata for %s\n", c.Alias)
 	return nil
 }
 
@@ -241,8 +230,17 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
+	files := config.DefaultPaths().SitesFiles()
+	if !globals.DryRun {
+		unlock, err := registry.LockMetadata(files...)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+
 	var changed []registry.MetadataFile
-	for _, path := range config.DefaultPaths().SitesFiles() {
+	for _, path := range files {
 		meta, err := registry.LoadMetadata(path)
 		if err != nil {
 			return err
@@ -255,7 +253,7 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	}
 
 	if len(changed) == 0 {
-		fmt.Printf("No metadata overlay found for %s\n", c.Alias)
+		fmt.Fprintf(stdout, "No metadata overlay found for %s\n", c.Alias)
 		return nil
 	}
 	if globals.DryRun {
@@ -265,7 +263,7 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
-	fmt.Printf("Removed metadata for %s\n", c.Alias)
+	fmt.Fprintf(stdout, "Removed metadata for %s\n", c.Alias)
 	return nil
 }
 
@@ -278,27 +276,91 @@ func (c *SitesTestCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
-	// SSH connectivity testing requires the SSH client (Phase 1).
-	// For now, verify the site exists in the registry.
-	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: true})
+	if c.All == (c.Alias != "") {
+		return fmt.Errorf("provide either a site alias or --all")
+	}
+
+	paths := config.DefaultPaths()
+	cfg, err := config.Load(paths.ConfigFile())
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	reg, err := buildRegistry(registry.RegistryOptions{OnlyAlias: c.Alias, SkipDNS: globals.DryRun})
 	if err != nil {
 		return err
 	}
-
-	if c.All {
-		fmt.Printf("Found %d sites in registry. SSH testing not yet implemented.\n", reg.Len())
+	sites := reg.List()
+	if !c.All {
+		site, err := reg.Get(c.Alias)
+		if err != nil {
+			return err
+		}
+		sites = []*registry.Site{site}
+	}
+	if globals.DryRun {
+		for _, site := range sites {
+			fmt.Fprintf(os.Stderr, "[dry-run] would log in to %s: %s@%s:%d\n", site.Alias, site.User, site.Hostname, site.Port)
+		}
 		return nil
 	}
 
-	if c.Alias == "" {
-		return fmt.Errorf("provide a site alias or use --all")
+	limits := adapter.HostConfigs(cfg, sites)
+	if c.All {
+		for host, limit := range limits {
+			limit.Delay = max(limit.Delay, testAllDelay)
+			limits[host] = limit
+		}
 	}
+	limiter := internalssh.NewRateLimiter(limits)
 
-	site, err := reg.Get(c.Alias)
+	results := make([]siteTest, 0, len(sites))
+	failed := 0
+	for _, site := range sites {
+		if c.All {
+			fmt.Fprintf(os.Stderr, "Testing %s...\n", site.Alias)
+		}
+		result := siteTest{Site: site.Alias, Hostname: site.Hostname, Status: "ok"}
+		if err := testLogin(limiter, site); err != nil {
+			result.Status, result.Error = statusFailed, err.Error()
+			failed++
+		}
+		results = append(results, result)
+	}
+	if err := outfmt.NewWithWriter(globals.JSON, globals.Plain, globals.Fields, stdout).Format(results); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("SSH login failed for %d of %d sites", failed, len(sites))
+	}
+	return nil
+}
+
+// testAllDelay is the least time between two logins to one host in
+// sites test --all, which logs in once for each site there. Quick repeated
+// logins can get the caller blocked by the host.
+var testAllDelay = 3 * time.Second
+
+// siteTest is the outcome of one login.
+type siteTest struct {
+	Site     string `json:"site"`
+	Hostname string `json:"hostname"`
+	Status   string `json:"status"`
+	Error    string `json:"error"`
+}
+
+// testLogin logs in to site on a new connection, runs a command that does
+// nothing and closes the connection.
+func testLogin(limiter *internalssh.RateLimiter, site *registry.Site) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	client := internalssh.NewSSHClient(internalssh.NewPool(limiter, time.Minute))
+	defer client.Close()
+	result, err := adapter.ForSite(site).Exec(ctx, client, site, "true")
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Site %s found: %s@%s:%d (SSH testing not yet implemented)\n",
-		site.Alias, site.User, site.Hostname, site.Port)
+	if result.ExitCode != 0 {
+		return fmt.Errorf("logged in, but running a command failed with status %d", result.ExitCode)
+	}
 	return nil
 }

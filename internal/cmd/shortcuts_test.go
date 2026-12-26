@@ -30,7 +30,7 @@ func shellSite(t *testing.T, env ...string) (login string, calls func() string) 
 	sshSiteReplying(t, "standard", func(command string) (string, uint32) {
 		c := exec.Command("bash", "-c", command)
 		c.Dir = login
-		c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + login}
+		c.Env = []string{"PATH=" + bin + ":" + login + "/bin:/usr/bin:/bin", "HOME=" + login}
 		c.Env = append(c.Env, env...)
 		out, err := c.Output()
 		if err != nil {
@@ -202,15 +202,97 @@ func TestRelativePathStaysInTheLoginDirectory(t *testing.T) {
 	}
 }
 
+// TestUpdateAllDropsStoredResults checks that the lists read before update-all
+// are asked for again after it, also when a step failed.
+func TestUpdateAllDropsStoredResults(t *testing.T) {
+	reads := [][]string{{"plugin", "list"}, {"theme", "list"}, {"core", "version"}, {"core", "check-update"}}
+	for _, themes := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("themes exit %d", themes), func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+				if strings.Contains(command, "theme update") {
+					return "", themes
+				}
+				if strings.Contains(command, "bash -s") {
+					return cacheReport, 0
+				}
+				return "[]", 0
+			})
+			readAll := func() int {
+				t.Helper()
+				before := len(execs())
+				for _, argv := range reads {
+					if _, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return len(execs()) - before
+			}
+			readAll()
+			if got := readAll(); got != 0 {
+				t.Fatalf("a second read asked the site %d times, want 0", got)
+			}
+			if _, _, err := runCLI(t, "-s", "site", "--yes", "update-all"); (err != nil) != (themes != 0) {
+				t.Fatal(err)
+			}
+			if got := readAll(); got != len(reads) {
+				t.Errorf("after update-all %d of %d reads asked the site", got, len(reads))
+			}
+		})
+	}
+}
+
+// TestUpdateAllPrintsOnlyJSONInJSONMode checks that stdout is one JSON value
+// with the outcome of every step, and progress goes to stderr.
+func TestUpdateAllPrintsOnlyJSONInJSONMode(t *testing.T) {
+	for _, themes := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("themes exit %d", themes), func(t *testing.T) {
+			sshSiteAnswering(t, "standard", func(command string) remoteAnswer {
+				if strings.Contains(command, "theme update") && themes != 0 {
+					return remoteAnswer{stderr: "Error: demo\n", status: themes}
+				}
+				return remoteAnswer{stdout: cacheReport}
+			})
+			out, progress, err := runCLI(t, "-s", "site", "--json", "--yes", "update-all")
+			if (err != nil) != (themes != 0) {
+				t.Errorf("err = %v with themes exit %d", err, themes)
+			}
+			var got struct {
+				Status string
+				Steps  []struct{ Step, Status, Error string }
+			}
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("stdout is not one JSON value: %v\n%s", err, out)
+			}
+			want := `{ok [{core ok } {plugins ok } {themes ok } {cache ok }]}`
+			if themes != 0 {
+				want = `{failed [{core ok } {plugins ok } {themes failed exit 1: Error: demo} {cache ok }]}`
+			}
+			if s := fmt.Sprint(got); s != want {
+				t.Errorf("result = %s, want %s", s, want)
+			}
+			if !strings.Contains(progress, "Updating core") {
+				t.Errorf("stderr = %q, want the progress", progress)
+			}
+		})
+	}
+
+	t.Run("not confirmed", func(t *testing.T) {
+		fakeSite(t, "standard")
+		if out, _, err := runCLI(t, "-s", "site", "--json", "update-all"); err == nil || out != "" {
+			t.Errorf("stdout = %q, %v; want only an error", out, err)
+		}
+	})
+}
+
 // TestUpdateAllPreviewClaimsNothing checks that a dry run shows the commands
-// and does not report a step or the update as done.
+// and does not report steps as done.
 func TestUpdateAllPreviewClaimsNothing(t *testing.T) {
 	for _, format := range []string{"--json", "--plain"} {
 		t.Run(format, func(t *testing.T) {
 			fakeSite(t, "standard")
 			out, preview, err := runCLI(t, "-s", "site", format, "--yes", "--dry-run", "update-all")
-			if err != nil || strings.Contains(out, "OK") || strings.Contains(out, "complete") || strings.Count(preview, "[dry-run]") != 4 {
-				t.Errorf("stdout = %q, stderr = %q, %v; want the four commands and no result", out, preview, err)
+			if err != nil || out != "" || strings.Count(preview, "[dry-run]") != 4 {
+				t.Errorf("stdout = %q, stderr = %q, %v; want only the four commands", out, preview, err)
 			}
 		})
 	}
@@ -282,6 +364,8 @@ func TestFailedPluginCheckIsAFailedCacheStep(t *testing.T) {
 				"crash":         {"exit 255", true},
 				"wp missing":    {"exit 127", true},
 				"database down": {"echo 'Error: Error establishing a database connection.' >&2; exit 1", true},
+				"in color":      {`printf '\033[31;1mError:\033[0m Error establishing a database connection.\n' >&2; exit 1`, true},
+				"second line":   {`printf 'PHP Notice:  Something\n\033[31;1mError:\033[0m Error establishing a database connection.\n' >&2; exit 1`, true},
 			} {
 				t.Run(plugin+" "+name+" in "+argv[len(argv)-1], func(t *testing.T) {
 					shellSite(t, `STUB=case "$*" in "plugin is-active `+plugin+`") `+tc.answer+`;; esac`)
@@ -294,6 +378,29 @@ func TestFailedPluginCheckIsAFailedCacheStep(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// TestUpdateAllNamesSkippedCacheSteps checks that update-all says which cache
+// steps the site did not need, next to its progress.
+func TestUpdateAllNamesSkippedCacheSteps(t *testing.T) {
+	for _, format := range []string{"--plain", "--json"} {
+		for active, want := range map[string]string{
+			"litespeed-cache": "  SKIPPED: wp_rocket_clean\n",
+			"wp-rocket":       "  SKIPPED: litespeed_purge\n",
+			"*":               "",
+		} {
+			t.Run(format+" with "+active, func(t *testing.T) {
+				shellSite(t, `STUB=case "$*" in "plugin is-active "`+active+`) ;; "plugin is-active "*) exit 1;; esac`)
+				progress, stderr, err := runCLI(t, "-s", "site", format, "--yes", "update-all")
+				if format == "--json" {
+					progress = stderr
+				}
+				if err != nil || strings.Count(progress, "SKIPPED") != strings.Count(want, "SKIPPED") || !strings.Contains(progress, want) {
+					t.Errorf("progress %q, %v; want it to name %q", progress, err, want)
+				}
+			})
 		}
 	}
 }
@@ -340,5 +447,97 @@ func TestScriptPreviewsShowOnlyTheCommand(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHealthSaysUnknownForAFailedCount runs the real health script and checks
+// that a count or list the site could not give is null in JSON and "unknown"
+// in the text forms, while a real zero stays zero.
+func TestHealthSaysUnknownForAFailedCount(t *testing.T) {
+	keys := []string{"plugin_count", "plugin_updates_available", "theme_count", "db_table_count", "admin_count", "core_updates", "admin_users"}
+	report := func(t *testing.T) map[string]any {
+		t.Helper()
+		out, _, err := runCLI(t, "-s", "site", "--json", "health")
+		var got map[string]any
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("health = %q, %v; want JSON", out, err)
+		}
+		return got
+	}
+
+	for name, stub := range map[string]string{
+		"failed":       "exit 1",
+		"not a number": "echo 'Warning: demo'; exit 0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			shellSite(t, "STUB="+stub)
+			got := report(t)
+			for _, key := range keys {
+				if value, ok := got[key]; !ok || value != nil {
+					t.Errorf("%s = %v, want null", key, value)
+				}
+			}
+			for _, command := range []string{"health", "status"} {
+				if out, _, err := runCLI(t, "-s", "site", command); err != nil || !strings.Contains(out, "unknown installed, unknown updates") && !strings.Contains(out, "unknown plugins (unknown updates) | unknown themes") {
+					t.Errorf("%s = %q, %v; want unknown counts", command, out, err)
+				}
+			}
+		})
+	}
+
+	t.Run("none", func(t *testing.T) {
+		shellSite(t, `STUB=case "$*" in *check-update*) exit 0;; esac`)
+		got := report(t)
+		for _, key := range keys {
+			if s := fmt.Sprint(got[key]); s != "0" && s != "[]" {
+				t.Errorf("%s = %s, want none", key, s)
+			}
+		}
+		if out, _, err := runCLI(t, "-s", "site", "status"); err != nil || !strings.Contains(out, "0 plugins | 0 themes") {
+			t.Errorf("status = %q, %v", out, err)
+		}
+	})
+}
+
+// TestHealthSaysUnknownForAFailedSize checks the two values that the health
+// script measures through a pipe.
+func TestHealthSaysUnknownForAFailedSize(t *testing.T) {
+	for name, printed := range map[string]string{"nothing printed": "", "part of a value printed": "echo 12; "} {
+		t.Run(name, func(t *testing.T) {
+			login, _ := shellSite(t, `STUB=case "$*" in "db size"*) `+printed+`exit 1;; esac`)
+			// A du that fails, found first through the login's PATH.
+			bin := filepath.Join(login, "bin")
+			if err := os.MkdirAll(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bin, "du"), []byte("#!/bin/bash\n"+printed+"exit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := runCLI(t, "-s", "site", "--json", "health")
+			var got map[string]any
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+				t.Fatalf("health = %q, %v; want JSON", out, err)
+			}
+			for _, key := range []string{"db_size", "disk_usage"} {
+				if got[key] != "unknown" {
+					t.Errorf("%s = %q, want unknown", key, got[key])
+				}
+			}
+		})
+	}
+}
+
+// TestHealthEscapesItsValues checks that a value with line breaks, quotes, tabs
+// and backslashes arrives as it was printed.
+func TestHealthEscapesItsValues(t *testing.T) {
+	const value = "Deprecated: \"old\\path\"\n\ttab\n8.3.1"
+	shellSite(t, `STUB=case "$*" in eval*) printf 'Deprecated: "old\\path"\n\ttab\n8.3.1\n'; exit 0;; esac`)
+	out, _, err := runCLI(t, "-s", "site", "--json", "health")
+	var got map[string]any
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+		t.Fatalf("health = %q, %v; want JSON", out, err)
+	}
+	if got["php_version"] != value {
+		t.Errorf("php_version = %q, want %q", got["php_version"], value)
 	}
 }

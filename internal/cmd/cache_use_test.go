@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,4 +191,114 @@ func TestCacheKeepsInstallationsApart(t *testing.T) {
 			t.Errorf("core version = %s, want 9.9.9 from the site", got)
 		}
 	})
+}
+
+// TestConfiguredLifetimeEndsACacheEntry checks that cache_ttls decides how
+// long a result is reused: not at all at zero, and until then otherwise.
+func TestConfiguredLifetimeEndsACacheEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		ttls      map[string]any
+		wantExecs int
+	}{
+		{"zero", map[string]any{"core": 0}, 2},
+		{"an hour", map[string]any{"core": time.Hour}, 1},
+		{"other categories only", map[string]any{"plugins": time.Hour}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "9.9.9\n", 0 })
+			setConfig(t, "cache_ttls", tc.ttls)
+			for range 2 {
+				if out, _, err := runCLI(t, "-s", "site", "core", "version"); err != nil || out != "9.9.9\n" {
+					t.Fatalf("core version = %q, %v", out, err)
+				}
+			}
+			if got := len(execs()); got != tc.wantExecs {
+				t.Errorf("two reads asked the site %d times, want %d", got, tc.wantExecs)
+			}
+		})
+	}
+}
+
+// TestShorterLifetimeAppliesToStoredResults checks that a result stored before
+// the lifetime was shortened is used no longer than the new one allows.
+func TestShorterLifetimeAppliesToStoredResults(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		now       time.Duration
+		wantExecs int
+	}{
+		{"to zero", 0, 2},
+		{"to less than its age", time.Nanosecond, 2},
+		{"to more than its age", 30 * time.Minute, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "9.9.9\n", 0 })
+			for _, lifetime := range []time.Duration{time.Hour, tc.now} {
+				setConfig(t, "cache_ttls", map[string]any{"core": lifetime})
+				if out, _, err := runCLI(t, "-s", "site", "core", "version"); err != nil || out != "9.9.9\n" {
+					t.Fatalf("core version = %q, %v", out, err)
+				}
+			}
+			if got := len(execs()); got != tc.wantExecs {
+				t.Errorf("asked the site %d times, want %d", got, tc.wantExecs)
+			}
+		})
+	}
+}
+
+// TestDBQueryDropsStoredResults checks that a list read before a database
+// query is asked for again after it, also when the query failed part way.
+func TestDBQueryDropsStoredResults(t *testing.T) {
+	for _, status := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("query exit %d", status), func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+				if strings.Contains(command, "db query") {
+					return "", status
+				}
+				return `[{"ID":1,"user_login":"demo-user"}]`, 0
+			})
+			list := func() {
+				t.Helper()
+				if _, _, err := runCLI(t, "-s", "site", "user", "list"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list()
+			if _, _, err := runCLI(t, "-s", "site", "db", "query", "UPDATE wp_users SET display_name = 'x'"); (err != nil) != (status != 0) {
+				t.Fatalf("db query: %v", err)
+			}
+			list()
+			if got := len(execs()); got != 3 {
+				t.Errorf("the site got %d commands, want the list, the query and the list again", got)
+			}
+		})
+	}
+}
+
+// TestChangeWithoutCacheDropsStoredResults checks that a change made with
+// --no-cache leaves no outdated list for the next command, that a preview of
+// one drops nothing, and that --no-cache creates no cache of its own.
+func TestChangeWithoutCacheDropsStoredResults(t *testing.T) {
+	execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "[]", 0 })
+	run := func(wantExecs int, argv ...string) {
+		t.Helper()
+		before := len(execs())
+		if _, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(execs()) - before; got != wantExecs {
+			t.Errorf("%v asked the site %d times, want %d", argv, got, wantExecs)
+		}
+	}
+	run(1, "--no-cache", "plugin", "activate", "demo")
+	if db := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "wpgo", "cache.db"); fileExists(db) {
+		t.Errorf("--no-cache created %s", db)
+	}
+	run(1, "plugin", "list")
+	run(0, "plugin", "list")
+	run(0, "--no-cache", "--dry-run", "plugin", "activate", "demo")
+	run(0, "plugin", "list")
+	run(1, "--no-cache", "plugin", "activate", "demo")
+	run(1, "plugin", "list")
 }

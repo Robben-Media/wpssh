@@ -5,32 +5,67 @@
 
 set -e
 
+# sed works on one line at a time, so join all lines before escaping the breaks.
 json_escape() {
-    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g; s/\n/\\n/g'
+    printf '%s' "$1" | sed -e ':a' -e '$!{N;ba' -e '}' -e 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g; s/\r/\\r/g; s/\n/\\n/g'
+}
+
+# count and list print what a wp command answered, or null when it failed or
+# answered something else, so that a failure does not look like "none".
+count() {
+    local out
+    if out=$("$@" 2>/dev/null) && [[ $out =~ ^[0-9]+$ ]]; then
+        echo "$out"
+    else
+        echo null
+    fi
+}
+list() {
+    local out
+    if ! out=$("$@" 2>/dev/null); then
+        echo null
+    elif [ -z "$out" ]; then
+        echo "[]" # Some wp versions print nothing for an empty list.
+    elif [[ $out == "["* ]]; then
+        echo "$out"
+    else
+        echo null
+    fi
+}
+
+# measure prints the last line of what a command measured, or unknown when it
+# failed, because it may then have printed only part of a value.
+measure() {
+    local out
+    if out=$("$@" 2>/dev/null) && [ -n "$out" ]; then
+        echo "${out##*$'\n'}"
+    else
+        echo unknown
+    fi
 }
 
 # Core version
 core_version=$(wp core version 2>/dev/null || echo "unknown")
 
 # Core update check
-core_update=$(wp core check-update --format=json 2>/dev/null || echo "[]")
+core_update=$(list wp core check-update --format=json)
 
 # Plugin summary
-plugin_count=$(wp plugin list --format=count 2>/dev/null || echo "0")
-plugin_update_count=$(wp plugin list --update=available --format=count 2>/dev/null || echo "0")
+plugin_count=$(count wp plugin list --format=count)
+plugin_update_count=$(count wp plugin list --update=available --format=count)
 
 # Theme summary
-theme_count=$(wp theme list --format=count 2>/dev/null || echo "0")
+theme_count=$(count wp theme list --format=count)
 active_theme=$(wp theme list --status=active --field=name 2>/dev/null || echo "unknown")
 
 # Database
-db_size=$(wp db size --size_format=mb 2>/dev/null | tail -1 || echo "unknown")
-table_count=$(wp db tables --format=count 2>/dev/null || echo "0")
+db_size=$(measure wp db size --size_format=mb)
+table_count=$(count wp db tables --format=count)
 db_prefix=$(wp db prefix 2>/dev/null || echo "unknown")
 
 # Admin users
-admin_count=$(wp user list --role=administrator --format=count 2>/dev/null || echo "0")
-admin_list=$(wp user list --role=administrator --fields=ID,user_login,user_email --format=json 2>/dev/null || echo "[]")
+admin_count=$(count wp user list --role=administrator --format=count)
+admin_list=$(list wp user list --role=administrator --fields=ID,user_login,user_email --format=json)
 
 # Cron
 cron_test="ok"
@@ -44,7 +79,7 @@ home_url=$(wp option get home 2>/dev/null || echo "unknown")
 php_version=$(wp eval "echo phpversion();" 2>/dev/null || echo "unknown")
 
 # Disk usage (WordPress directory)
-disk_usage=$(du -sh . 2>/dev/null | cut -f1 || echo "unknown")
+disk_usage=$(measure du -sh . | cut -f1)
 
 cat <<ENDJSON
 {
