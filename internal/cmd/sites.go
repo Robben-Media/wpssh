@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
+	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/registry"
 )
 
@@ -58,12 +59,7 @@ func (c *SitesListCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		data, err := json.MarshalIndent(sites, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(data))
-		return nil
+		return outfmt.New(true, false, globals.Fields).Format(sites)
 	}
 
 	if len(sites) == 0 {
@@ -104,12 +100,7 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		data, err := json.MarshalIndent(site, "", "  ")
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(data))
-		return nil
+		return outfmt.New(true, false, globals.Fields).Format(site)
 	}
 
 	fmt.Printf("Alias:          %s\n", site.Alias)

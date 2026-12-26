@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"os"
@@ -389,5 +390,27 @@ func TestSitesGroupsListsEveryGroup(t *testing.T) {
 
 	if out, _, err := runCLI(t, "sites", "groups"); err != nil || !regexp.MustCompile(`(?m)^mine +1$`).MatchString(out) {
 		t.Errorf("table = %q, %v; want the group mine with 1 site", out, err)
+	}
+}
+
+// TestSitesJSONHoldsTheAskedFields checks that --fields limits the JSON of
+// sites list and sites show, and that without it every field is there.
+func TestSitesJSONHoldsTheAskedFields(t *testing.T) {
+	fakeSite(t, "standard")
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"sites", "list"}, `[{"Alias":"site","Port":22}]`},
+		{[]string{"sites", "show", "site"}, `{"Alias":"site","Port":22}`},
+	} {
+		out, _, err := runCLI(t, append([]string{"--json", "--fields=alias,port"}, tc.argv...)...)
+		var got bytes.Buffer
+		if err != nil || json.Compact(&got, []byte(out)) != nil || strings.TrimSpace(got.String()) != tc.want {
+			t.Errorf("%v = %s, %v; want %s", tc.argv, out, err, tc.want)
+		}
+		if out, _, err := runCLI(t, append([]string{"--json"}, tc.argv...)...); err != nil || !strings.Contains(out, `"Hostname": "192.0.2.10"`) {
+			t.Errorf("%v without --fields = %s, %v; want every field", tc.argv, out, err)
+		}
 	}
 }
