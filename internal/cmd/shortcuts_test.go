@@ -241,15 +241,58 @@ func TestUpdateAllDropsStoredResults(t *testing.T) {
 	}
 }
 
+// TestUpdateAllPrintsOnlyJSONInJSONMode checks that stdout is one JSON value
+// with the outcome of every step, and progress goes to stderr.
+func TestUpdateAllPrintsOnlyJSONInJSONMode(t *testing.T) {
+	for _, themes := range []uint32{0, 1} {
+		t.Run(fmt.Sprintf("themes exit %d", themes), func(t *testing.T) {
+			sshSiteAnswering(t, "standard", func(command string) remoteAnswer {
+				if strings.Contains(command, "theme update") && themes != 0 {
+					return remoteAnswer{stderr: "Error: demo\n", status: themes}
+				}
+				return remoteAnswer{stdout: cacheReport}
+			})
+			out, progress, err := runCLI(t, "-s", "site", "--json", "--yes", "update-all")
+			if (err != nil) != (themes != 0) {
+				t.Errorf("err = %v with themes exit %d", err, themes)
+			}
+			var got struct {
+				Status string
+				Steps  []struct{ Step, Status, Error string }
+			}
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("stdout is not one JSON value: %v\n%s", err, out)
+			}
+			want := `{ok [{core ok } {plugins ok } {themes ok } {cache ok }]}`
+			if themes != 0 {
+				want = `{failed [{core ok } {plugins ok } {themes failed exit 1: Error: demo} {cache ok }]}`
+			}
+			if s := fmt.Sprint(got); s != want {
+				t.Errorf("result = %s, want %s", s, want)
+			}
+			if !strings.Contains(progress, "Updating core") {
+				t.Errorf("stderr = %q, want the progress", progress)
+			}
+		})
+	}
+
+	t.Run("not confirmed", func(t *testing.T) {
+		fakeSite(t, "standard")
+		if out, _, err := runCLI(t, "-s", "site", "--json", "update-all"); err == nil || out != "" {
+			t.Errorf("stdout = %q, %v; want only an error", out, err)
+		}
+	})
+}
+
 // TestUpdateAllPreviewClaimsNothing checks that a dry run shows the commands
-// and does not report a step or the update as done.
+// and does not report steps as done.
 func TestUpdateAllPreviewClaimsNothing(t *testing.T) {
 	for _, format := range []string{"--json", "--plain"} {
 		t.Run(format, func(t *testing.T) {
 			fakeSite(t, "standard")
 			out, preview, err := runCLI(t, "-s", "site", format, "--yes", "--dry-run", "update-all")
-			if err != nil || strings.Contains(out, "OK") || strings.Contains(out, "complete") || strings.Count(preview, "[dry-run]") != 4 {
-				t.Errorf("stdout = %q, stderr = %q, %v; want the four commands and no result", out, preview, err)
+			if err != nil || out != "" || strings.Count(preview, "[dry-run]") != 4 {
+				t.Errorf("stdout = %q, stderr = %q, %v; want only the four commands", out, preview, err)
 			}
 		})
 	}

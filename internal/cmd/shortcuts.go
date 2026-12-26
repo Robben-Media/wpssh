@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/builtbyrobben/wpssh/internal/cache"
 	"github.com/builtbyrobben/wpssh/internal/scripts"
+	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
@@ -70,11 +72,26 @@ func (c *StatusCmd) Run(g *Globals) error {
 // It runs every step, then returns an error if any of them failed.
 type UpdateAllCmd struct{}
 
+// updateStep is the outcome of one step of update-all, as its JSON shows it.
+type updateStep struct {
+	Step   string `json:"step"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
 func (c *UpdateAllCmd) Run(g *Globals) error {
+	// In JSON mode stdout holds the result only. A dry run has no progress.
+	var progress io.Writer = os.Stdout
+	if g.JSON {
+		progress = os.Stderr
+	}
 	if !g.Yes {
-		fmt.Println("This will update WordPress core, all plugins, and all themes.")
-		fmt.Println("Use --yes to confirm.")
+		fmt.Fprintln(progress, "This will update WordPress core, all plugins, and all themes.")
+		fmt.Fprintln(progress, "Use --yes to confirm.")
 		return fmt.Errorf("confirmation required: pass --yes to proceed")
+	}
+	if g.DryRun {
+		progress = io.Discard
 	}
 
 	rc, err := NewRunContext(g)
@@ -87,66 +104,68 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	if err != nil {
 		return err
 	}
+	script, err := scripts.GetScript(scripts.ScriptCacheClear)
+	if err != nil {
+		return err
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	steps := []struct {
+	var steps []updateStep
+	var failed []string
+	done := func(name string, result internalssh.ExecResult, err error) {
+		if err == nil && result.ExitCode != 0 {
+			err = fmt.Errorf("exit %d: %s", result.ExitCode, strings.TrimSpace(result.Stderr))
+		}
+		if err != nil {
+			failed = append(failed, name)
+			steps = append(steps, updateStep{Step: name, Status: "failed", Error: err.Error()})
+			fmt.Fprintf(progress, "  FAILED: %v\n", err)
+			return
+		}
+		steps = append(steps, updateStep{Step: name, Status: "ok"})
+		fmt.Fprintf(progress, "  OK (%s)\n", result.Duration.Round(time.Millisecond))
+	}
+
+	for _, update := range []struct {
 		name string
 		cmd  *wpcli.Command
 	}{
 		{"core", wpcli.New("core", "update")},
 		{"plugins", wpcli.New("plugin", "update").BoolFlag("all")},
 		{"themes", wpcli.New("theme", "update").BoolFlag("all")},
+	} {
+		fmt.Fprintf(progress, "Updating %s...\n", update.name)
+		result, err := rc.ExecWP(ctx, site, update.cmd)
+		done(update.name, result, err)
 	}
-
-	var failed []string
-	for _, step := range steps {
-		fmt.Printf("Updating %s...\n", step.name)
-		result, err := rc.ExecWP(ctx, site, step.cmd)
-		if err != nil {
-			failed = append(failed, step.name)
-			fmt.Printf("  ERROR: %v\n", err)
-			continue
-		}
-		if result.ExitCode != 0 {
-			failed = append(failed, step.name)
-			fmt.Printf("  WARNING (exit %d): %s\n", result.ExitCode, strings.TrimSpace(result.Stderr))
-		} else if !g.DryRun {
-			fmt.Printf("  OK (%s)\n", result.Duration.Round(time.Millisecond))
-		}
-	}
-
 	// A failed step may still have updated something.
 	rc.CacheInvalidate(site.Alias, []string{cache.CategoryCore, cache.CategoryPlugins, cache.CategoryThemes, cache.CategorySnapshot})
 
-	// Clear cache after updates.
-	fmt.Println("Clearing cache...")
-	script, err := scripts.GetScript(scripts.ScriptCacheClear)
-	if err != nil {
+	fmt.Fprintln(progress, "Clearing cache...")
+	result, err := rc.ExecScript(ctx, site, fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script))
+	if g.DryRun {
 		return err
 	}
-	bashCmd := fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
-	result, err := rc.ExecScript(ctx, site, bashCmd)
-	if err == nil && result.ExitCode == 0 && !g.DryRun {
+	if err == nil && result.ExitCode == 0 {
 		_, err = cacheSteps(extractJSON(result.Stdout))
 	}
-	if err != nil {
-		failed = append(failed, "cache")
-		fmt.Printf("  Cache clear error: %v\n", err)
-	} else if result.ExitCode != 0 {
-		failed = append(failed, "cache")
-		fmt.Printf("  Cache clear warning (exit %d)\n", result.ExitCode)
-	} else if !g.DryRun {
-		fmt.Println("  OK")
-	}
+	done("cache", result, err)
 
+	if g.JSON {
+		status := "ok"
+		if len(failed) > 0 {
+			status = "failed"
+		}
+		if err := rc.Formatter.Format(map[string]any{"status": status, "steps": steps}); err != nil {
+			return err
+		}
+	}
 	if len(failed) > 0 {
 		return fmt.Errorf("update-all failed for: %s (see the output above)", strings.Join(failed, ", "))
 	}
-	if !g.DryRun {
-		fmt.Println("Update complete.")
-	}
+	fmt.Fprintln(progress, "Update complete.")
 	return nil
 }
 
