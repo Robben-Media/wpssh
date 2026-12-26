@@ -111,3 +111,35 @@ func TestSavedDelayReachesTheConnection(t *testing.T) {
 		})
 	}
 }
+
+// TestHostLimitWithoutAConnectionCountStillRuns checks that a saved host entry
+// which sets only a delay, or a count below one, does not stop every command.
+func TestHostLimitWithoutAConnectionCountStillRuns(t *testing.T) {
+	for name, count := range map[string]any{"missing": nil, "zero": 0, "negative": -1} {
+		t.Run(name, func(t *testing.T) {
+			sshSite(t, "standard")
+			entry := map[string]any{"delay": time.Millisecond}
+			if count != nil {
+				entry["max_conns"] = count
+			}
+			setConfig(t, "rate_limits", map[string]any{"127.0.0.1": entry})
+			done := make(chan error, 1)
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						done <- fmt.Errorf("panic: %v", r)
+					}
+				}()
+				done <- (&PluginActivateCmd{Plugin: "demo"}).Run(&Globals{Site: "site", NoCache: true})
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Error("the command never started")
+			}
+		})
+	}
+}

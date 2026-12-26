@@ -43,5 +43,13 @@ func hostLimit(cfg *config.Config, site *registry.Site) internalssh.HostConfig {
 	if !ok {
 		entry = cfg.DefaultRateLimit
 	}
-	return internalssh.HostConfig{Delay: entry.Delay, MaxConns: entry.MaxConns}
+	limit := internalssh.HostConfig{Delay: entry.Delay, MaxConns: entry.MaxConns}
+	if limit.MaxConns <= 0 {
+		// Without a count no command could ever start, so it is unset.
+		limit.MaxConns = cfg.DefaultRateLimit.MaxConns
+	}
+	if limit.MaxConns <= 0 {
+		limit.MaxConns = internalssh.DefaultHostConfig.MaxConns
+	}
+	return limit
 }
