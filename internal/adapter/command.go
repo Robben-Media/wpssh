@@ -14,7 +14,7 @@ func BuildCommand(site *registry.Site, cmd *wpcli.Command) (string, error) {
 	if err := cmd.CheckOptions(); err != nil {
 		return "", fmt.Errorf("%s: %w", site.Alias, err)
 	}
-	if _, ok := ForSite(site).(*WPEngineAdapter); ok {
+	if BehindGateway(site) {
 		if err := cmd.CheckGateway(); err != nil {
 			return "", fmt.Errorf("%s: %w", site.Alias, err)
 		}

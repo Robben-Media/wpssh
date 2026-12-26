@@ -39,7 +39,7 @@ func (c *RawCmd) runWithIO(g *Globals, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
-	nested := adapter.ForSite(site).Name() == "wpengine"
+	nested := adapter.BehindGateway(site)
 	if nested {
 		if err := checkRawArgs(c.Args, true); err != nil {
 			return err

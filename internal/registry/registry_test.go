@@ -490,8 +490,13 @@ func TestDetectHostType(t *testing.T) {
 	}{
 		{
 			name:     "wpengine hostname",
-			site:     &Site{Hostname: "mysite.ssh.wpengine.net", HostType: "standard"},
+			site:     &Site{Hostname: "mysite.ssh.wpengine.net"},
 			expected: "wpengine",
+		},
+		{
+			name:     "explicit standard on a wpengine hostname",
+			site:     &Site{Hostname: "mysite.ssh.wpengine.net", HostType: "standard"},
+			expected: "standard",
 		},
 		{
 			name:     "explicit wpengine",

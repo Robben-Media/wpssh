@@ -86,7 +86,6 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 			User:         entry.User,
 			IdentityFile: entry.IdentityFile,
 			WPPath:       "~/public_html", // sensible default
-			HostType:     hostTypeStandard,
 			Tags:         make(map[string]string),
 		}
 
@@ -188,11 +187,11 @@ func (r *Registry) Len() int {
 }
 
 // detectHostType returns the site's saved host type, or detects it from the
-// hostname when that is unset, "auto" or "standard". Both are compared in
-// lower case, as adapter.ForSite does.
+// hostname when that is unset or "auto". Both are compared in lower case, as
+// adapter.ForSite does.
 func detectHostType(site *Site) string {
 	saved := strings.ToLower(strings.TrimSpace(site.HostType))
-	if saved != "" && saved != "auto" && saved != hostTypeStandard {
+	if saved != "" && saved != "auto" {
 		return saved
 	}
 	if strings.HasSuffix(strings.ToLower(site.Hostname), ".ssh.wpengine.net") {

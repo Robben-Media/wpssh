@@ -437,3 +437,38 @@ func TestHostTypeIgnoresCase(t *testing.T) {
 		})
 	}
 }
+
+// TestSavedStandardTypeIsKept checks that sites add --host-type=standard holds
+// for a WP Engine hostname too, and that the checks for its gateway stay on.
+func TestSavedStandardTypeIsKept(t *testing.T) {
+	fakeSite(t, "auto")
+	config := "Host site\n  HostName demo.ssh.wpengine.net\n  User u\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".ssh", "config"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hostType := func(want string) {
+		t.Helper()
+		if out, _, err := runCLI(t, "sites", "show", "site"); err != nil || !regexp.MustCompile(`Host Type: +`+want+`\n`).MatchString(out) {
+			t.Errorf("sites show = %q, %v; want type %s", out, err, want)
+		}
+	}
+	refuses := func() {
+		t.Helper()
+		for _, argv := range [][]string{
+			{"option", "update", "blogname", "My Site"},
+			{"raw", "option", "update", "blogname", "'$(id)'"},
+		} {
+			if _, preview, err := runCLI(t, append([]string{"-s", "site", "--dry-run"}, argv...)...); err == nil {
+				t.Errorf("sent a value that the gateway changes: %q", preview)
+			}
+		}
+	}
+
+	hostType("wpengine")
+	refuses()
+	if _, _, err := runCLI(t, "sites", "add", "site", "--host-type=standard"); err != nil {
+		t.Fatal(err)
+	}
+	hostType("standard")
+	refuses()
+}
