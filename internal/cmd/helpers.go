@@ -3,7 +3,6 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
@@ -34,8 +33,8 @@ func execPassthrough(g *Globals, cmd *wpcli.Command) error {
 	return nil
 }
 
-// execBoolCheck runs a wp-cli boolean check command (is-active, is-installed, exists)
-// and prints a human-readable result.
+// execBoolCheck runs one of the wp-cli checks in checkWords and prints its
+// answer as a sentence.
 func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
@@ -54,11 +53,19 @@ func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) e
 		return err
 	}
 
-	verb := strings.ReplaceAll(string(subCmd), "-", " ")
+	words := checkWords[subCmd]
 	if result.ExitCode != 0 {
-		fmt.Fprintf(rc.Stdout, "%s %s is not %s.\n", label, target, verb)
+		fmt.Fprintf(rc.Stdout, "%s %s %s.\n", label, target, words.no)
 	} else {
-		fmt.Fprintf(rc.Stdout, "%s %s is %s.\n", label, target, verb)
+		fmt.Fprintf(rc.Stdout, "%s %s %s.\n", label, target, words.yes)
 	}
 	return nil
+}
+
+// checkWords says how each check's two answers read after its target.
+var checkWords = map[wpcli.Word]struct{ yes, no string }{
+	"is-active":    {"is active", "is not active"},
+	"is-installed": {"is installed", "is not installed"},
+	"exists":       {"exists", "does not exist"},
+	"has":          {"is defined", "is not defined"},
 }
