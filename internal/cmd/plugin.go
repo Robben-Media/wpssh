@@ -9,8 +9,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Plugin commands
-
 type PluginCmd struct {
 	List            PluginListCmd            `cmd:"" help:"List all plugins"`
 	Install         PluginInstallCmd         `cmd:"" help:"Install a plugin"`
@@ -119,7 +117,6 @@ func (c *PluginListCmd) Run(g *Globals) error {
 		return err
 	}
 
-	// Store in cache.
 	if data, err := json.Marshal(plugins); err == nil {
 		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins)
 	}

@@ -6,8 +6,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Transient commands
-
 type TransientCmd struct {
 	Get    TransientGetCmd    `cmd:"" help:"Get transient"`
 	Set    TransientSetCmd    `cmd:"" help:"Set transient"`

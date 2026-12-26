@@ -71,7 +71,6 @@ func (c *SitesListCmd) Run(globals *Globals) error {
 		return nil
 	}
 
-	// Table output.
 	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "ALIAS", "HOSTNAME", "PORT", "TYPE", "GROUPS")
 	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "-----", "--------", "----", "----", "------")
 	for _, s := range sites {

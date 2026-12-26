@@ -9,8 +9,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// DB commands
-
 type DBCmd struct {
 	Export   DBExportCmd   `cmd:"" help:"Export database"`
 	Import   DBImportCmd   `cmd:"" help:"Import database"`

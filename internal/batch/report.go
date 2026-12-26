@@ -53,29 +53,21 @@ func (r *Report) HasFailures() bool {
 func (r *Report) WriteTable(w io.Writer) {
 	// Calculate column widths.
 	maxSite := len("SITE")
-	maxDetail := len("DETAILS")
 	for _, res := range r.Results {
 		alias := res.Site.Alias
 		if len(alias) > maxSite {
 			maxSite = len(alias)
 		}
-		detail := truncate(res.Detail, 60)
-		if len(detail) > maxDetail {
-			maxDetail = len(detail)
-		}
 	}
 
-	// Header.
 	fmt.Fprintf(w, "%-*s  %-7s  %-10s  %s\n", maxSite, "SITE", "STATUS", "DURATION", "DETAILS")
 
-	// Rows.
 	for _, res := range r.Results {
 		durStr := formatDuration(res.Duration)
 		detail := truncate(res.Detail, 60)
 		fmt.Fprintf(w, "%-*s  %-7s  %-10s  %s\n", maxSite, res.Site.Alias, res.Status, durStr, detail)
 	}
 
-	// Separator and summary.
 	fmt.Fprintln(w, "---")
 	fmt.Fprintf(w, "Total: %d | Success: %d | Failed: %d | Skipped: %d\n",
 		r.Total, r.Success, r.Failed, r.Skipped)

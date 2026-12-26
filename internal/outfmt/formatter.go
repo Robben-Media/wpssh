@@ -23,7 +23,6 @@ func NewWithWriter(jsonFlag, plainFlag bool, fields string, w io.Writer) *Format
 // Format outputs data in the configured format.
 // data should be a struct, slice of structs, or []map[string]any.
 func (f *Formatter) Format(data any) error {
-	// Apply field projection if requested
 	projected, err := projectFields(data, f.Fields)
 	if err != nil {
 		return err

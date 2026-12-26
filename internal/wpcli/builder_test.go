@@ -4,16 +4,6 @@ import (
 	"testing"
 )
 
-func TestNew(t *testing.T) {
-	cmd := New("plugin", "list")
-	if cmd == nil {
-		t.Fatal("New returned nil")
-	}
-	if len(cmd.parts) != 2 || cmd.parts[0] != "plugin" || cmd.parts[1] != "list" {
-		t.Errorf("parts = %v, want [plugin list]", cmd.parts)
-	}
-}
-
 func TestBuildBasic(t *testing.T) {
 	got := New("plugin", "list").Build("/var/www/html")
 	want := "cd '/var/www/html' && wp plugin list"

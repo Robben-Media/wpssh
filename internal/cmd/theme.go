@@ -9,8 +9,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Theme commands
-
 type ThemeCmd struct {
 	List        ThemeListCmd        `cmd:"" help:"List themes"`
 	Install     ThemeInstallCmd     `cmd:"" help:"Install a theme"`
@@ -90,7 +88,6 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 	}
 	cacheKey := builder.CacheKey()
 
-	// Check cache first.
 	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		themes, err := wpcli.ParseJSON[wpcli.Theme](cached)
 		if err == nil {
@@ -111,7 +108,6 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 		return err
 	}
 
-	// Store in cache.
 	if data, err := json.Marshal(themes); err == nil {
 		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes)
 	}

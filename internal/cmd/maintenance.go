@@ -2,8 +2,6 @@ package cmd
 
 import "github.com/builtbyrobben/wpssh/internal/wpcli"
 
-// Maintenance commands
-
 type MaintenanceCmd struct {
 	Activate   MaintenanceActivateCmd   `cmd:"" help:"Activate maintenance mode"`
 	Deactivate MaintenanceDeactivateCmd `cmd:"" help:"Deactivate maintenance mode"`

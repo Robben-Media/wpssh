@@ -104,11 +104,6 @@ type CronSchedule struct {
 	Display  string `json:"display"`
 }
 
-// CoreVersion holds the WordPress core version string.
-type CoreVersion struct {
-	Version string // parsed from wp core version output
-}
-
 // CoreUpdate represents an available WordPress core update.
 type CoreUpdate struct {
 	Version    string `json:"version"`

@@ -26,9 +26,11 @@ func TestProjectFieldsEmpty(t *testing.T) {
 	}
 }
 
-func TestProjectFieldsStruct(t *testing.T) {
-	data := testPlugin{Name: "akismet", Status: "active", Version: "5.3"}
-	result, err := projectFields(data, "name,version")
+// checkNameAndVersion checks the projection of one akismet record on its name
+// and version.
+func checkNameAndVersion(t *testing.T, data any, fields string) {
+	t.Helper()
+	result, err := projectFields(data, fields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -47,12 +49,14 @@ func TestProjectFieldsStruct(t *testing.T) {
 	}
 }
 
-func TestProjectFieldsSlice(t *testing.T) {
-	data := []testPlugin{
-		{Name: "akismet", Status: "active", Version: "5.3"},
-		{Name: "hello-dolly", Status: "inactive", Version: "1.7.2"},
-	}
-	result, err := projectFields(data, "name,status")
+func TestProjectFieldsStruct(t *testing.T) {
+	checkNameAndVersion(t, testPlugin{Name: "akismet", Status: "active", Version: "5.3"}, "name,version")
+}
+
+// projectTwo returns the projection of two records, the first of them akismet.
+func projectTwo(t *testing.T, data any, fields string) []map[string]any {
+	t.Helper()
+	result, err := projectFields(data, fields)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -66,6 +70,15 @@ func TestProjectFieldsSlice(t *testing.T) {
 	if slice[0]["name"] != "akismet" {
 		t.Errorf("[0].name = %v, want %q", slice[0]["name"], "akismet")
 	}
+	return slice
+}
+
+func TestProjectFieldsSlice(t *testing.T) {
+	data := []testPlugin{
+		{Name: "akismet", Status: "active", Version: "5.3"},
+		{Name: "hello-dolly", Status: "inactive", Version: "1.7.2"},
+	}
+	slice := projectTwo(t, data, "name,status")
 	if slice[1]["status"] != "inactive" {
 		t.Errorf("[1].status = %v, want %q", slice[1]["status"], "inactive")
 	}
@@ -75,43 +88,11 @@ func TestProjectFieldsSlice(t *testing.T) {
 }
 
 func TestProjectFieldsCaseInsensitive(t *testing.T) {
-	data := testPlugin{Name: "akismet", Status: "active", Version: "5.3"}
-	result, err := projectFields(data, "NAME,Version")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	m, ok := result.(map[string]any)
-	if !ok {
-		t.Fatalf("expected map[string]any, got %T", result)
-	}
-	if m["name"] != "akismet" {
-		t.Errorf("name = %v, want %q", m["name"], "akismet")
-	}
-	if m["version"] != "5.3" {
-		t.Errorf("version = %v, want %q", m["version"], "5.3")
-	}
+	checkNameAndVersion(t, testPlugin{Name: "akismet", Status: "active", Version: "5.3"}, "NAME,Version")
 }
 
 func TestProjectFieldsMap(t *testing.T) {
-	data := map[string]any{
-		"name":    "akismet",
-		"status":  "active",
-		"version": "5.3",
-	}
-	result, err := projectFields(data, "name,version")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	m, ok := result.(map[string]any)
-	if !ok {
-		t.Fatalf("expected map[string]any, got %T", result)
-	}
-	if m["name"] != "akismet" {
-		t.Errorf("name = %v, want %q", m["name"], "akismet")
-	}
-	if _, exists := m["status"]; exists {
-		t.Error("status should not be in projected result")
-	}
+	checkNameAndVersion(t, map[string]any{"name": "akismet", "status": "active", "version": "5.3"}, "name,version")
 }
 
 func TestParseFieldList(t *testing.T) {
@@ -149,20 +130,7 @@ func TestProjectFieldsSliceOfMaps(t *testing.T) {
 		{"name": "akismet", "status": "active", "version": "5.3"},
 		{"name": "hello-dolly", "status": "inactive", "version": "1.7.2"},
 	}
-	result, err := projectFields(data, "name")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	slice, ok := result.([]map[string]any)
-	if !ok {
-		t.Fatalf("expected []map[string]any, got %T", result)
-	}
-	if len(slice) != 2 {
-		t.Fatalf("len = %d, want 2", len(slice))
-	}
-	if slice[0]["name"] != "akismet" {
-		t.Errorf("[0].name = %v, want %q", slice[0]["name"], "akismet")
-	}
+	slice := projectTwo(t, data, "name")
 	if _, exists := slice[0]["status"]; exists {
 		t.Error("status should not be in projected result")
 	}

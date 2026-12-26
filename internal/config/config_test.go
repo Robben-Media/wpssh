@@ -31,7 +31,6 @@ func TestDefaultConfig(t *testing.T) {
 		t.Errorf("Prime VPS max_conns: got %d, want 1", primeVPS.MaxConns)
 	}
 
-	// Cache TTLs.
 	if cfg.CacheTTLs.Plugins != 1*time.Hour {
 		t.Errorf("plugins TTL: got %v", cfg.CacheTTLs.Plugins)
 	}
@@ -57,7 +56,6 @@ func TestLoad_MissingFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error for missing file, got %v", err)
 	}
-	// Should return defaults.
 	if cfg.DefaultFormat != "table" {
 		t.Errorf("expected default format 'table', got %q", cfg.DefaultFormat)
 	}
@@ -90,7 +88,6 @@ func TestLoad_FromFile(t *testing.T) {
 		t.Errorf("default_site: got %q", cfg.DefaultSite)
 	}
 
-	// Merged groups.
 	g, ok := cfg.Groups["staging"]
 	if !ok {
 		t.Fatal("missing staging group")
@@ -139,12 +136,10 @@ func TestSave_AtomicWrite(t *testing.T) {
 		t.Fatalf("Save: %v", err)
 	}
 
-	// Tmp file should not remain.
 	if _, err := os.Stat(cfgPath + ".tmp"); !os.IsNotExist(err) {
 		t.Error("temp file should not exist after save")
 	}
 
-	// Config file should exist.
 	if _, err := os.Stat(cfgPath); err != nil {
 		t.Errorf("config file should exist: %v", err)
 	}
@@ -258,7 +253,6 @@ func TestEnsureDirs(t *testing.T) {
 func TestMergeConfig(t *testing.T) {
 	defaults := DefaultConfig()
 
-	// User config with partial overrides.
 	user := Config{
 		DefaultFormat: "json",
 		// Leave other fields empty — should be filled from defaults.

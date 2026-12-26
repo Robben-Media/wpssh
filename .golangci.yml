@@ -118,7 +118,6 @@ linters:
           - err113
           - wrapcheck
           - dupl
-          - wsl_v5
           - tagliatelle
           - gocritic
           - gosec

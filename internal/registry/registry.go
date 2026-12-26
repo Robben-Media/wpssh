@@ -39,7 +39,6 @@ type RegistryOptions struct {
 
 // NewRegistry parses SSH config and metadata, merges them, and resolves canonical hosts.
 func NewRegistry(opts RegistryOptions) (*Registry, error) {
-	// Parse SSH config.
 	var entries []SSHEntry
 	var err error
 	if opts.SSHConfigPath != "" {
@@ -89,7 +88,6 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 			Tags:         make(map[string]string),
 		}
 
-		// Apply metadata overlay if present.
 		overlay, err := savedOverlay(entry.Alias, metaPaths, metas)
 		if err != nil {
 			conflicts = append(conflicts, err)
@@ -122,7 +120,6 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 		return nil, errors.Join(conflicts...)
 	}
 
-	// Build sorted list.
 	reg.sorted = make([]*Site, 0, len(reg.sites))
 	for _, s := range reg.sites {
 		reg.sorted = append(reg.sorted, s)
@@ -213,7 +210,6 @@ func resolveCanonicalHost(hostname string, port int, skipDNS bool) string {
 		return net.JoinHostPort(hostname, portStr)
 	}
 
-	// Resolve hostname to IP.
 	ips, err := net.LookupHost(hostname)
 	if err != nil || len(ips) == 0 {
 		// Fall back to hostname if DNS fails.

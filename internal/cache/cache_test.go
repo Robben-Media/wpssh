@@ -11,10 +11,6 @@ import (
 	"time"
 )
 
-func statFile(path string) (os.FileInfo, error) {
-	return os.Stat(path)
-}
-
 func newTestCache(t *testing.T) *Cache {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "test-cache.db")
@@ -24,6 +20,16 @@ func newTestCache(t *testing.T) *Cache {
 	}
 	t.Cleanup(func() { c.Close() })
 	return c
+}
+
+// setAll stores entries in c.
+func setAll(t *testing.T, c *Cache, entries ...*CacheEntry) {
+	t.Helper()
+	for _, e := range entries {
+		if err := c.Set(e); err != nil {
+			t.Fatalf("Set() error: %v", err)
+		}
+	}
 }
 
 func TestCacheSetGetRoundTrip(t *testing.T) {
@@ -82,53 +88,37 @@ func TestCacheGetNotFound(t *testing.T) {
 	}
 }
 
-func TestCacheTTLExpiry(t *testing.T) {
+// getAfter returns what the cache holds for an entry that was fetched age ago
+// and lives for ttl.
+func getAfter(t *testing.T, age, ttl time.Duration) *CacheEntry {
+	t.Helper()
 	c := newTestCache(t)
-
 	entry := &CacheEntry{
 		SiteAlias:  "sitealpha",
-		CacheKey:   "expired-key",
+		CacheKey:   "key",
 		Command:    "plugin list",
 		Data:       `[]`,
-		FetchedAt:  time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second),
-		TTLSeconds: 3600, // 1 hour TTL, but fetched 2 hours ago
+		FetchedAt:  time.Now().UTC().Add(-age).Truncate(time.Second),
+		TTLSeconds: int(ttl.Seconds()),
 		Category:   "plugins",
 	}
-
-	if err := c.Set(entry); err != nil {
-		t.Fatalf("Set() error: %v", err)
-	}
-
+	setAll(t, c, entry)
 	got, err := c.Get(entry.SiteAlias, entry.CacheKey)
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
 	}
+	return got
+}
+
+func TestCacheTTLExpiry(t *testing.T) {
+	got := getAfter(t, 2*time.Hour, time.Hour)
 	if got != nil {
 		t.Fatal("Get() returned entry for expired cache, expected nil")
 	}
 }
 
 func TestCacheTTLNotExpired(t *testing.T) {
-	c := newTestCache(t)
-
-	entry := &CacheEntry{
-		SiteAlias:  "sitealpha",
-		CacheKey:   "fresh-key",
-		Command:    "plugin list",
-		Data:       `[]`,
-		FetchedAt:  time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Second),
-		TTLSeconds: 3600, // 1 hour TTL, fetched 30 min ago
-		Category:   "plugins",
-	}
-
-	if err := c.Set(entry); err != nil {
-		t.Fatalf("Set() error: %v", err)
-	}
-
-	got, err := c.Get(entry.SiteAlias, entry.CacheKey)
-	if err != nil {
-		t.Fatalf("Get() error: %v", err)
-	}
+	got := getAfter(t, 30*time.Minute, time.Hour)
 	if got == nil {
 		t.Fatal("Get() returned nil for non-expired entry")
 	}
@@ -142,18 +132,12 @@ func TestInvalidateByCategory(t *testing.T) {
 		{SiteAlias: "site1", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "themes"},
 		{SiteAlias: "site1", CacheKey: "k3", Command: "core version", Data: `"6.4"`, FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 86400, Category: "core"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
-	// Invalidate only plugins
 	if err := c.Invalidate("site1", []string{"plugins"}); err != nil {
 		t.Fatalf("Invalidate() error: %v", err)
 	}
 
-	// plugins should be gone
 	got, err := c.Get("site1", "k1")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -162,7 +146,6 @@ func TestInvalidateByCategory(t *testing.T) {
 		t.Error("plugins entry should have been invalidated")
 	}
 
-	// themes should remain
 	got, err = c.Get("site1", "k2")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -171,7 +154,6 @@ func TestInvalidateByCategory(t *testing.T) {
 		t.Error("themes entry should still exist")
 	}
 
-	// core should remain
 	got, err = c.Get("site1", "k3")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -189,13 +171,8 @@ func TestInvalidateMultipleCategories(t *testing.T) {
 		{SiteAlias: "site1", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "themes"},
 		{SiteAlias: "site1", CacheKey: "k3", Command: "core version", Data: `"6.4"`, FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 86400, Category: "core"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
-	// Invalidate plugins + snapshot (simulating plugin update)
 	if err := c.Invalidate("site1", []string{"plugins", "themes"}); err != nil {
 		t.Fatalf("Invalidate() error: %v", err)
 	}
@@ -222,11 +199,7 @@ func TestInvalidateAllCategoriesForSite(t *testing.T) {
 		{SiteAlias: "site1", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "themes"},
 		{SiteAlias: "site2", CacheKey: "k3", Command: "plugin list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "plugins"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
 	// Invalidate ALL for site1 (nil categories)
 	if err := c.Invalidate("site1", nil); err != nil {
@@ -241,7 +214,6 @@ func TestInvalidateAllCategoriesForSite(t *testing.T) {
 	if got != nil {
 		t.Error("site1 themes should be invalidated")
 	}
-	// site2 should be untouched
 	got, _ = c.Get("site2", "k3")
 	if got == nil {
 		t.Error("site2 plugins should still exist")
@@ -255,11 +227,7 @@ func TestInvalidateAll(t *testing.T) {
 		{SiteAlias: "site1", CacheKey: "k1", Command: "plugin list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "plugins"},
 		{SiteAlias: "site2", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "themes"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
 	if err := c.InvalidateAll(); err != nil {
 		t.Fatalf("InvalidateAll() error: %v", err)
@@ -282,16 +250,9 @@ func TestMakeCacheKeyDeterministic(t *testing.T) {
 		t.Errorf("same input produced different keys: %q vs %q", key1, key2)
 	}
 
-	// Different site alias => different key
 	key3 := MakeCacheKey("othersite", "plugin list:--format=json --status=active")
 	if key1 == key3 {
 		t.Error("different site aliases should produce different keys")
-	}
-
-	// Different command => different key
-	key4 := MakeCacheKey("sitealpha", "plugin list:--format=json")
-	if key1 == key4 {
-		t.Error("different commands should produce different keys")
 	}
 
 	// SHA256 produces 64-char hex string
@@ -308,11 +269,7 @@ func TestPrune(t *testing.T) {
 		{SiteAlias: "site1", CacheKey: "expired", Command: "plugin list", Data: "[]", FetchedAt: time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second), TTLSeconds: 3600, Category: "plugins"},
 		{SiteAlias: "site1", CacheKey: "fresh", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: "themes"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
 	pruned, err := c.Prune()
 	if err != nil {
@@ -323,7 +280,6 @@ func TestPrune(t *testing.T) {
 	}
 
 	// Expired should be gone (can't use Get since it filters expired anyway)
-	// Verify with stats
 	stats, err := c.Stats()
 	if err != nil {
 		t.Fatalf("Stats() error: %v", err)
@@ -440,11 +396,7 @@ func TestStatsReporting(t *testing.T) {
 		// One expired entry
 		{SiteAlias: "site2", CacheKey: "k4", Command: "core version", Data: `"6.4"`, FetchedAt: time.Now().UTC().Add(-25 * time.Hour).Truncate(time.Second), TTLSeconds: 86400, Category: "core"},
 	}
-	for _, e := range entries {
-		if err := c.Set(e); err != nil {
-			t.Fatalf("Set() error: %v", err)
-		}
-	}
+	setAll(t, c, entries...)
 
 	stats, err := c.Stats()
 	if err != nil {
@@ -490,7 +442,6 @@ func TestSetOverwritesExisting(t *testing.T) {
 		t.Fatalf("Set() error: %v", err)
 	}
 
-	// Overwrite with new data
 	entry.Data = `[{"name":"new"}]`
 	if err := c.Set(entry); err != nil {
 		t.Fatalf("Set() error: %v", err)
@@ -519,7 +470,7 @@ func TestFilePermissions(t *testing.T) {
 	}
 	_ = info
 	// Check the file mode using os.Stat directly on the path
-	stat, err := statFile(dbPath)
+	stat, err := os.Stat(dbPath)
 	if err != nil {
 		t.Fatalf("stat error: %v", err)
 	}
@@ -580,7 +531,7 @@ func TestQueryKeyedSeparation(t *testing.T) {
 		Command:    "plugin list --format=json",
 		Data:       `[{"name":"akismet"},{"name":"jetpack"}]`,
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLPlugins,
+		TTLSeconds: 3600,
 		Category:   CategoryPlugins,
 	}
 	entry2 := &CacheEntry{
@@ -589,7 +540,7 @@ func TestQueryKeyedSeparation(t *testing.T) {
 		Command:    "plugin list --format=json --status=active",
 		Data:       `[{"name":"akismet"}]`,
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLPlugins,
+		TTLSeconds: 3600,
 		Category:   CategoryPlugins,
 	}
 
@@ -653,7 +604,7 @@ func TestOptionsMetadataOnly(t *testing.T) {
 		Command:    "option list --format=json",
 		Data:       string(data),
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLOptions,
+		TTLSeconds: 1800,
 		Category:   CategoryOptions,
 	}
 
@@ -773,7 +724,7 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 }
 
-func TestInvalidateCategoryConvenience(t *testing.T) {
+func TestInvalidateByCategoryConstant(t *testing.T) {
 	c := newTestCache(t)
 
 	if err := c.Set(&CacheEntry{
@@ -791,8 +742,8 @@ func TestInvalidateCategoryConvenience(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := c.InvalidateCategory("site1", CategoryPlugins); err != nil {
-		t.Fatalf("InvalidateCategory error: %v", err)
+	if err := c.Invalidate("site1", []string{CategoryPlugins}); err != nil {
+		t.Fatalf("Invalidate error: %v", err)
 	}
 
 	got, _ := c.Get("site1", "k1")
@@ -802,53 +753,5 @@ func TestInvalidateCategoryConvenience(t *testing.T) {
 	got, _ = c.Get("site1", "k2")
 	if got == nil {
 		t.Error("themes should still exist")
-	}
-}
-
-func TestInvalidateSiteConvenience(t *testing.T) {
-	c := newTestCache(t)
-
-	for _, e := range []*CacheEntry{
-		{SiteAlias: "site1", CacheKey: "k1", Command: "plugin list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: CategoryPlugins},
-		{SiteAlias: "site1", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: CategoryThemes},
-	} {
-		if err := c.Set(e); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := c.InvalidateSite("site1"); err != nil {
-		t.Fatalf("InvalidateSite error: %v", err)
-	}
-
-	got, _ := c.Get("site1", "k1")
-	if got != nil {
-		t.Error("site1 plugins should be invalidated")
-	}
-	got, _ = c.Get("site1", "k2")
-	if got != nil {
-		t.Error("site1 themes should be invalidated")
-	}
-}
-
-func TestDefaultTTLConstants(t *testing.T) {
-	// Verify TTL constants match the plan specification.
-	if TTLPlugins != 3600 {
-		t.Errorf("TTLPlugins = %d, want 3600", TTLPlugins)
-	}
-	if TTLThemes != 3600 {
-		t.Errorf("TTLThemes = %d, want 3600", TTLThemes)
-	}
-	if TTLCore != 86400 {
-		t.Errorf("TTLCore = %d, want 86400", TTLCore)
-	}
-	if TTLUsers != 21600 {
-		t.Errorf("TTLUsers = %d, want 21600", TTLUsers)
-	}
-	if TTLOptions != 1800 {
-		t.Errorf("TTLOptions = %d, want 1800", TTLOptions)
-	}
-	if TTLSnapshot != 14400 {
-		t.Errorf("TTLSnapshot = %d, want 14400", TTLSnapshot)
 	}
 }

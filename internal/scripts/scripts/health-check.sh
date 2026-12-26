@@ -11,7 +11,8 @@ json_escape() {
 }
 
 # count and list print what a wp command answered, or null when it failed or
-# answered something else, so that a failure does not look like "none".
+# answered something else, so that a failure does not look like "none". list only
+# checks that the answer starts with "[", not that it is a complete JSON array.
 count() {
     local out
     if out=$("$@" 2>/dev/null) && [[ $out =~ ^[0-9]+$ ]]; then
@@ -44,10 +45,8 @@ measure() {
     fi
 }
 
-# Core version
 core_version=$(wp core version 2>/dev/null || echo "unknown")
 
-# Core update check
 core_update=$(list wp core check-update --format=json)
 
 # Plugin summary
@@ -71,11 +70,9 @@ admin_list=$(list wp user list --role=administrator --fields=ID,user_login,user_
 cron_test="ok"
 wp cron test >/dev/null 2>&1 || cron_test="failed"
 
-# Site URL and Home URL
 site_url=$(wp option get siteurl 2>/dev/null || echo "unknown")
 home_url=$(wp option get home 2>/dev/null || echo "unknown")
 
-# PHP version
 php_version=$(wp eval "echo phpversion();" 2>/dev/null || echo "unknown")
 
 # Disk usage (WordPress directory)

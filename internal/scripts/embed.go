@@ -19,16 +19,6 @@ func GetScript(name string) (string, error) {
 	return string(data), nil
 }
 
-// MustGetScript returns the script contents or panics.
-// Use only during init or for known-good script names.
-func MustGetScript(name string) string {
-	s, err := GetScript(name)
-	if err != nil {
-		panic(err)
-	}
-	return s
-}
-
 // Available script names.
 const (
 	ScriptHealthCheck   = "health-check.sh"

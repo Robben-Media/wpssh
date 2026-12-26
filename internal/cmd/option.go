@@ -8,8 +8,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Option commands
-
 type OptionCmd struct {
 	Get    OptionGetCmd    `cmd:"" help:"Get option value"`
 	Update OptionUpdateCmd `cmd:"" help:"Update option"`

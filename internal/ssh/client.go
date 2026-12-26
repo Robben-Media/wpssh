@@ -70,7 +70,6 @@ func (c *SSHClient) execInternal(ctx context.Context, cfg ClientConfig, canonica
 	}
 	defer release()
 
-	// Set up agent forwarding if requested.
 	if cfg.ForwardAgent {
 		agentConn, err := setupAgentForwarding(client)
 		if err != nil {
@@ -89,7 +88,6 @@ func (c *SSHClient) execInternal(ctx context.Context, cfg ClientConfig, canonica
 	}
 	defer session.Close()
 
-	// Request agent forwarding on the session if applicable.
 	if cfg.ForwardAgent {
 		_ = agent.RequestAgentForwarding(session)
 	}
@@ -105,7 +103,6 @@ func (c *SSHClient) execInternal(ctx context.Context, cfg ClientConfig, canonica
 		session.Stdin = stdin
 	}
 
-	// Run with context cancellation.
 	done := make(chan error, 1)
 	go func() {
 		done <- session.Run(command)

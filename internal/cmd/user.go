@@ -10,8 +10,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// User commands
-
 type UserCmd struct {
 	List          UserListCmd          `cmd:"" help:"List users"`
 	Create        UserCreateCmd        `cmd:"" help:"Create a user"`
@@ -96,7 +94,6 @@ func (c *UserListCmd) Run(g *Globals) error {
 	}
 	cacheKey := builder.CacheKey()
 
-	// Check cache first.
 	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		users, err := wpcli.ParseJSON[wpcli.User](cached)
 		if err == nil {
@@ -117,7 +114,6 @@ func (c *UserListCmd) Run(g *Globals) error {
 		return err
 	}
 
-	// Store in cache.
 	if data, err := json.Marshal(users); err == nil {
 		rc.CacheSet(site, cacheKey, "user list", string(data), cache.CategoryUsers)
 	}

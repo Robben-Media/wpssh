@@ -7,8 +7,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Post commands
-
 type PostCmd struct {
 	List   PostListCmd   `cmd:"" help:"List posts"`
 	Create PostCreateCmd `cmd:"" help:"Create a post"`

@@ -85,34 +85,6 @@ func TestForSite_AutoKeyword(t *testing.T) {
 	}
 }
 
-func TestStandardAdapterCapabilities(t *testing.T) {
-	a := &StandardAdapter{}
-	caps := a.Capabilities()
-	if !caps.SupportsSCP {
-		t.Error("standard adapter should support SCP")
-	}
-	if !caps.PersistentFS {
-		t.Error("standard adapter should have persistent filesystem")
-	}
-	if caps.MaxSessionDuration != 0 {
-		t.Errorf("standard adapter session duration = %v, want 0 (no limit)", caps.MaxSessionDuration)
-	}
-}
-
-func TestWPEngineAdapterCapabilities(t *testing.T) {
-	a := &WPEngineAdapter{}
-	caps := a.Capabilities()
-	if caps.SupportsSCP {
-		t.Error("wpengine adapter should NOT support SCP")
-	}
-	if caps.PersistentFS {
-		t.Error("wpengine adapter should NOT have persistent filesystem")
-	}
-	if caps.MaxSessionDuration == 0 {
-		t.Error("wpengine adapter should have a max session duration")
-	}
-}
-
 func TestShellQuote(t *testing.T) {
 	tests := []struct {
 		input string

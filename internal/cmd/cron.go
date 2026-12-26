@@ -7,8 +7,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Cron commands
-
 type CronCmd struct {
 	Event    CronEventCmd    `cmd:"" help:"Manage cron events"`
 	Schedule CronScheduleCmd `cmd:"" help:"Manage cron schedules"`

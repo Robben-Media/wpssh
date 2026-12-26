@@ -145,10 +145,8 @@ func (c *Command) Name() string {
 func (c *Command) CacheKey() string {
 	var parts []string
 
-	// Command parts
 	cmdPart := c.Name()
 
-	// Collect all flags into a sorted list
 	var flagParts []string
 
 	if c.format != "" {

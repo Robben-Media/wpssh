@@ -7,8 +7,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Media commands
-
 type MediaCmd struct {
 	Import     MediaImportCmd     `cmd:"" help:"Import media"`
 	Regenerate MediaRegenerateCmd `cmd:"" help:"Regenerate thumbnails"`

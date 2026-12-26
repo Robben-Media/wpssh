@@ -32,28 +32,24 @@ active() {
     return "$code"
 }
 
-# Step 1: Flush object cache.
 if wp cache flush 2>/dev/null; then
     add_result "cache_flush" "ok"
 else
     add_result "cache_flush" "failed"
 fi
 
-# Step 2: Delete all transients.
 if wp transient delete --all 2>/dev/null; then
     add_result "transient_delete" "ok"
 else
     add_result "transient_delete" "failed"
 fi
 
-# Step 3: Flush rewrite rules.
 if wp rewrite flush 2>/dev/null; then
     add_result "rewrite_flush" "ok"
 else
     add_result "rewrite_flush" "failed"
 fi
 
-# Step 4: LiteSpeed Cache (if active).
 active litespeed-cache
 case $? in
 0)
@@ -67,7 +63,6 @@ case $? in
 *) add_result "litespeed_purge" "failed" ;;
 esac
 
-# Step 5: WP Rocket (if active).
 active wp-rocket
 case $? in
 0)

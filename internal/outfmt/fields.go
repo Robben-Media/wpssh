@@ -51,7 +51,6 @@ func parseFieldList(fields string) []string {
 	return result
 }
 
-// projectSlice projects fields from each element in a slice.
 func projectSlice(v reflect.Value, wanted []string) (any, error) {
 	result := make([]map[string]any, 0, v.Len())
 	for i := 0; i < v.Len(); i++ {
@@ -105,13 +104,11 @@ func extractFromStruct(v reflect.Value, wanted []string) map[string]any {
 		if !f.IsExported() {
 			continue
 		}
-		// Use JSON tag name if available
 		tag := f.Tag.Get("json")
 		if tag != "" && tag != "-" {
 			name := strings.Split(tag, ",")[0]
 			fieldMap[strings.ToLower(name)] = i
 		}
-		// Also index by field name
 		fieldMap[strings.ToLower(f.Name)] = i
 	}
 
@@ -134,7 +131,6 @@ func extractFromStruct(v reflect.Value, wanted []string) map[string]any {
 func extractFromMap(v reflect.Value, wanted []string) map[string]any {
 	result := make(map[string]any, len(wanted))
 
-	// Build lowercase key map
 	keyMap := make(map[string]reflect.Value)
 	for _, key := range v.MapKeys() {
 		keyMap[strings.ToLower(fmt.Sprint(key.Interface()))] = key

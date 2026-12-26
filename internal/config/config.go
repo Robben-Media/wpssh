@@ -57,7 +57,6 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	// Merge with defaults for missing values.
 	merged := mergeConfig(defaults, cfg)
 	return &merged, nil
 }

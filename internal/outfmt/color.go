@@ -54,30 +54,3 @@ func (c *colorHelper) StatusColor(s string) string {
 		return s
 	}
 }
-
-// Green colors text green.
-func (c *colorHelper) Green(s string) string {
-	if !c.enabled {
-		return s
-	}
-	output := termenv.NewOutput(os.Stdout)
-	return output.String(s).Foreground(output.Color("2")).String()
-}
-
-// Yellow colors text yellow.
-func (c *colorHelper) Yellow(s string) string {
-	if !c.enabled {
-		return s
-	}
-	output := termenv.NewOutput(os.Stdout)
-	return output.String(s).Foreground(output.Color("3")).String()
-}
-
-// Red colors text red.
-func (c *colorHelper) Red(s string) string {
-	if !c.enabled {
-		return s
-	}
-	output := termenv.NewOutput(os.Stdout)
-	return output.String(s).Foreground(output.Color("1")).String()
-}

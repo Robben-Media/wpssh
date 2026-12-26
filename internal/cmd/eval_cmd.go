@@ -8,8 +8,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Eval command
-
 type EvalCmd struct {
 	Code string `arg:"" help:"PHP code to evaluate"`
 }
