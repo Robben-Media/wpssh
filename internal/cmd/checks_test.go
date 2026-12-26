@@ -109,6 +109,24 @@ func TestChecksReportFailuresAsErrors(t *testing.T) {
 			}
 		})
 	}
+
+	// Errors with the same words that are no answer.
+	for _, tc := range []struct {
+		check  checkCase
+		stderr string
+	}{
+		{checkCases[7], "Error: Site 'demo' does not exist.\n"},
+		{checkCases[7], "Error: Role with ID 'other' does not exist.\n"},
+		{checkCases[7], "Error: Role with ID 'demo' does not exist.\nError: The table wp_options does not exist.\n"},
+		{checkCases[0], "Error: demo.php: this does not seem to be a WordPress installation\n"},
+	} {
+		t.Run(tc.check.name()+" stopped by another error", func(t *testing.T) {
+			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: tc.stderr, status: 1} })
+			if out, _, err := runCLI(t, tc.check.on()...); err == nil || out != "" {
+				t.Errorf("%q, %v; want only an error for %q", out, err, tc.stderr)
+			}
+		})
+	}
 }
 
 // TestChecksAnswerInJSON checks the JSON form of both answers.

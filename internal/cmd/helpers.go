@@ -68,7 +68,7 @@ func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, target, subject 
 	words := checkWords[check]
 	answer := words.yes
 	if result.ExitCode != 0 {
-		if !answersNo(cmd.Name(), result) {
+		if !answersNo(cmd.Name(), target, result) {
 			return fmt.Errorf("wp %s gave no answer (exit %d): %s", cmd.Name(), result.ExitCode, strings.TrimSpace(result.Stderr))
 		}
 		answer = words.no
@@ -87,26 +87,30 @@ type checkAnswer struct {
 	Result bool   `json:"result"`
 }
 
-// errorLine matches what wp-cli, or a shell whose cd failed, writes to stderr
+// errorLine matches a line that wp-cli, or a shell whose cd failed, writes to stderr
 // when it stops with exit status 1.
-var errorLine = regexp.MustCompile(`(?m)^(Error:|\S*sh:.*\bcd:)`)
+var errorLine = regexp.MustCompile(`^(Error:|\S*sh:.*\bcd:)`)
 
-// noErrors holds the wp-cli errors that are the answer "no" to a check.
+// noErrors holds the wp-cli errors that are the answer "no" to a check, as
+// whole lines. %s stands for the check's target.
 var noErrors = map[string]string{
-	"core is-installed": "does not seem to be a WordPress installation",
-	"role exists":       "does not exist",
+	"core is-installed": "Error: This does not seem to be a WordPress installation.",
+	"role exists":       "Error: Role with ID '%s' does not exist.",
 }
 
 // answersNo reports whether a check that did not exit 0 answered "no". Exit
 // status 1 means that, unless stderr says why the check itself failed.
-func answersNo(name string, result internalssh.ExecResult) bool {
+func answersNo(name, target string, result internalssh.ExecResult) bool {
 	if result.ExitCode != 1 {
 		return false
 	}
-	if no, ok := noErrors[name]; ok && strings.Contains(result.Stderr, no) {
-		return true
+	no := strings.ReplaceAll(noErrors[name], "%s", target)
+	for line := range strings.Lines(result.Stderr) {
+		if line = strings.TrimRight(line, "\r\n"); line != no && errorLine.MatchString(line) {
+			return false
+		}
 	}
-	return !errorLine.MatchString(result.Stderr)
+	return true
 }
 
 // checkWords says how each check's two answers read after its target.
@@ -118,7 +122,9 @@ var checkWords = map[wpcli.Word]struct{ yes, no string }{
 }
 
 // field is a wp-cli --name=value flag of an update command. value is nil when
-// the caller did not give it, and may be empty to clear the field.
+// the caller did not give it, and may be empty to clear the field. Its flag has
+// the tag env:"-", because a variable left in the environment would change a
+// field that the command line does not name.
 type field struct {
 	name  string
 	value *string
