@@ -99,7 +99,7 @@ func (c *PluginListCmd) Run(g *Globals) error {
 	cacheKey := builder.CacheKey()
 
 	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
+	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		plugins, err := wpcli.ParseJSON[wpcli.Plugin](cached)
 		if err == nil {
 			return rc.Formatter.Format(plugins)
@@ -121,7 +121,7 @@ func (c *PluginListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(plugins); err == nil {
-		rc.CacheSet(site.Alias, cacheKey, "plugin list", string(data), cache.CategoryPlugins, cache.TTLPlugins)
+		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins, cache.TTLPlugins)
 	}
 
 	return rc.Formatter.Format(plugins)

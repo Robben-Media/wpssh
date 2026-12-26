@@ -166,14 +166,21 @@ func (rc *RunContext) ExecWPStdin(ctx context.Context, site *registry.Site, wpCm
 	return a.ExecStdin(ctx, rc.SSHClient, site, wpCmd, stdin)
 }
 
+// siteCacheKey identifies a command's result on the installation that site points
+// at now, so that a site moved to another host, login or path gets no result
+// of the old one.
+func siteCacheKey(site *registry.Site, commandCacheKey string) string {
+	target := fmt.Sprintf("%q %q@%q:%d %q", site.Alias, site.User, site.Hostname, site.Port, site.WPPath)
+	return cache.MakeCacheKey(target, commandCacheKey)
+}
+
 // CacheGet checks the cache for a stored result. Returns the cached data
 // string or empty string on miss. Handles nil cache gracefully.
-func (rc *RunContext) CacheGet(siteAlias, commandCacheKey string) string {
+func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) string {
 	if rc.Cache == nil {
 		return ""
 	}
-	key := cache.MakeCacheKey(siteAlias, commandCacheKey)
-	entry, err := rc.Cache.Get(siteAlias, key)
+	entry, err := rc.Cache.Get(site.Alias, siteCacheKey(site, commandCacheKey))
 	if err != nil || entry == nil {
 		return ""
 	}
@@ -188,14 +195,13 @@ func (rc *RunContext) CacheGet(siteAlias, commandCacheKey string) string {
 }
 
 // CacheSet stores a result in the cache. Handles nil cache gracefully.
-func (rc *RunContext) CacheSet(siteAlias, commandCacheKey, command, data, category string, ttlSeconds int) {
+func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string, ttlSeconds int) {
 	if rc.Cache == nil {
 		return
 	}
-	key := cache.MakeCacheKey(siteAlias, commandCacheKey)
 	entry := &cache.CacheEntry{
-		SiteAlias:  siteAlias,
-		CacheKey:   key,
+		SiteAlias:  site.Alias,
+		CacheKey:   siteCacheKey(site, commandCacheKey),
 		Command:    command,
 		Data:       data,
 		FetchedAt:  time.Now(),

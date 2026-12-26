@@ -49,7 +49,7 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 	cacheKey := builder.CacheKey()
 
 	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
+	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		version := strings.TrimSpace(cached)
 		if g.JSON {
 			return rc.Formatter.Format(map[string]string{"version": version})
@@ -69,7 +69,7 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 	version := strings.TrimSpace(result.Stdout)
 
 	// Store in cache.
-	rc.CacheSet(site.Alias, cacheKey, "core version", version, cache.CategoryCore, cache.TTLCore)
+	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore, cache.TTLCore)
 
 	if g.JSON {
 		return rc.Formatter.Format(map[string]string{"version": version})
@@ -94,7 +94,7 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 	cacheKey := builder.CacheKey()
 
 	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
+	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		updates, err := wpcli.ParseJSON[wpcli.CoreUpdate](cached)
 		if err == nil {
 			return rc.Formatter.Format(updates)
@@ -116,7 +116,7 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(updates); err == nil {
-		rc.CacheSet(site.Alias, cacheKey, "core check-update", string(data), cache.CategoryCore, cache.TTLCore)
+		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore, cache.TTLCore)
 	}
 
 	return rc.Formatter.Format(updates)

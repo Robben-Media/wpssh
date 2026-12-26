@@ -91,7 +91,7 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 	cacheKey := builder.CacheKey()
 
 	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
+	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		themes, err := wpcli.ParseJSON[wpcli.Theme](cached)
 		if err == nil {
 			return rc.Formatter.Format(themes)
@@ -113,7 +113,7 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(themes); err == nil {
-		rc.CacheSet(site.Alias, cacheKey, "theme list", string(data), cache.CategoryThemes, cache.TTLThemes)
+		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes, cache.TTLThemes)
 	}
 
 	return rc.Formatter.Format(themes)

@@ -24,11 +24,12 @@ func parseTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unsupported time format: %q", s)
 }
 
-// MakeCacheKey generates a deterministic cache key from the site alias and
-// the normalized command form (from wpcli.Command.CacheKey()).
-// key = SHA256(siteAlias + ":" + commandCacheKey)
-func MakeCacheKey(siteAlias, commandCacheKey string) string {
-	h := sha256.Sum256([]byte(siteAlias + ":" + commandCacheKey))
+// MakeCacheKey generates a deterministic cache key from the text that
+// identifies a site and the normalized command form (from
+// wpcli.Command.CacheKey()).
+// key = SHA256(site + ":" + commandCacheKey)
+func MakeCacheKey(site, commandCacheKey string) string {
+	h := sha256.Sum256([]byte(site + ":" + commandCacheKey))
 	return fmt.Sprintf("%x", h)
 }
 
