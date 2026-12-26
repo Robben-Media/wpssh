@@ -158,3 +158,34 @@ func TestDialGivesUpOnASilentServer(t *testing.T) {
 		})
 	}
 }
+
+// TestDialReachesAnIPv6Address checks that an address with colons of its own
+// is dialed.
+func TestDialReachesAnIPv6Address(t *testing.T) {
+	listener, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	defer listener.Close()
+	reached := make(chan struct{})
+	go func() {
+		if conn, err := listener.Accept(); err == nil {
+			close(reached)
+			conn.Close()
+		}
+	}()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveAgent(t, key)
+
+	_, err = dial(context.Background(), ClientConfig{
+		Host: "::1", Port: listener.Addr().(*net.TCPAddr).Port, User: "u", ConnectTimeout: time.Second,
+	}, false)
+	select {
+	case <-reached: // It hangs up, so dial fails after connecting.
+	case <-time.After(time.Second):
+		t.Errorf("never connected: %v", err)
+	}
+}

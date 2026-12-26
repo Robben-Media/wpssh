@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -257,7 +258,7 @@ func (p *Pool) reapIdle() bool {
 
 // dial creates a new SSH connection using the provided config.
 func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Client, error) {
-	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
 	// Build auth methods.
 	var authMethods []ssh.AuthMethod
