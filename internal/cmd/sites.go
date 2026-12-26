@@ -37,6 +37,12 @@ func buildRegistry(opts registry.RegistryOptions) (*registry.Registry, error) {
 type SitesListCmd struct{}
 
 func (c *SitesListCmd) Run(globals *Globals) error {
+	if len(globals.Sites) > 0 || globals.given["sites"] {
+		return fmt.Errorf("sites list does not support --sites. Use --group, or sites show for one site")
+	}
+	if globals.Group == "" && globals.given["group"] {
+		return fmt.Errorf("--group (or WPGO_GROUP) is empty. Name the group, or leave it out to list all sites")
+	}
 	// JSON exposes canonical hosts and group membership can depend on them.
 	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: !globals.JSON && globals.Group == ""})
 	if err != nil {
@@ -83,6 +89,9 @@ type SitesShowCmd struct {
 }
 
 func (c *SitesShowCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	reg, err := buildRegistry(registry.RegistryOptions{OnlyAlias: c.Alias})
 	if err != nil {
 		return err
@@ -127,6 +136,9 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 type SitesGroupsCmd struct{}
 
 func (c *SitesGroupsCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	reg, err := buildRegistry(registry.RegistryOptions{})
 	if err != nil {
 		return err
@@ -174,6 +186,9 @@ type SitesAddCmd struct {
 }
 
 func (c *SitesAddCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	paths := config.DefaultPaths()
 	if !globals.DryRun {
 		if err := paths.EnsureDirs(); err != nil {
@@ -224,6 +239,9 @@ type SitesRemoveCmd struct {
 }
 
 func (c *SitesRemoveCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	paths := config.DefaultPaths()
 	meta, err := registry.LoadMetadata(paths.SitesFile())
 	if err != nil {
@@ -253,6 +271,9 @@ type SitesTestCmd struct {
 }
 
 func (c *SitesTestCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	// SSH connectivity testing requires the SSH client (Phase 1).
 	// For now, verify the site exists in the registry.
 	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: true})

@@ -34,12 +34,20 @@ func (g *Globals) AfterApply(ctx *kong.Context) error {
 	return nil
 }
 
-// checkOneSite refuses a selection other than one named site or none. A
-// command runs on one site, and falling back to --site or the default would
-// run it on a site the caller did not select.
-func (g *Globals) checkOneSite() error {
+// checkNoBatch refuses --sites and --group. A command that ignored them would
+// act on something the caller did not select.
+func (g *Globals) checkNoBatch() error {
 	if len(g.Sites) > 0 || g.Group != "" || g.given["sites"] || g.given["group"] {
-		return fmt.Errorf("nothing was run: this command does not support --sites or --group. Run it once per site with --site")
+		return fmt.Errorf("nothing was run: this command does not support --sites or --group. Run it once per site")
+	}
+	return nil
+}
+
+// checkOneSite refuses a selection other than one named site or none, which
+// means the default site.
+func (g *Globals) checkOneSite() error {
+	if err := g.checkNoBatch(); err != nil {
+		return fmt.Errorf("%w with --site", err)
 	}
 	if g.Site == "" && g.given["site"] {
 		return fmt.Errorf("nothing was run: --site (or WPGO_SITE) is empty. Name the site, or leave it out to use the default site")
