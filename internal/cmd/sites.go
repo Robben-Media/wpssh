@@ -59,25 +59,25 @@ func (c *SitesListCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		return outfmt.New(true, false, globals.Fields).Format(sites)
+		return outfmt.NewWithWriter(true, false, globals.Fields, stdout).Format(sites)
 	}
 
 	if len(sites) == 0 {
-		fmt.Println("No sites found.")
+		fmt.Fprintln(stdout, "No sites found.")
 		return nil
 	}
 
 	// Table output.
-	fmt.Printf("%-20s %-30s %-10s %-12s %s\n", "ALIAS", "HOSTNAME", "PORT", "TYPE", "GROUPS")
-	fmt.Printf("%-20s %-30s %-10s %-12s %s\n", "-----", "--------", "----", "----", "------")
+	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "ALIAS", "HOSTNAME", "PORT", "TYPE", "GROUPS")
+	fmt.Fprintf(stdout, "%-20s %-30s %-10s %-12s %s\n", "-----", "--------", "----", "----", "------")
 	for _, s := range sites {
 		groups := "-"
 		if len(s.Groups) > 0 {
 			groups = strings.Join(s.Groups, ", ")
 		}
-		fmt.Printf("%-20s %-30s %-10d %-12s %s\n", s.Alias, s.Hostname, s.Port, s.HostType, groups)
+		fmt.Fprintf(stdout, "%-20s %-30s %-10d %-12s %s\n", s.Alias, s.Hostname, s.Port, s.HostType, groups)
 	}
-	fmt.Printf("\nTotal: %d sites\n", len(sites))
+	fmt.Fprintf(stdout, "\nTotal: %d sites\n", len(sites))
 	return nil
 }
 
@@ -100,27 +100,27 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 	}
 
 	if globals.JSON {
-		return outfmt.New(true, false, globals.Fields).Format(site)
+		return outfmt.NewWithWriter(true, false, globals.Fields, stdout).Format(site)
 	}
 
-	fmt.Printf("Alias:          %s\n", site.Alias)
-	fmt.Printf("Hostname:       %s\n", site.Hostname)
-	fmt.Printf("Port:           %d\n", site.Port)
-	fmt.Printf("User:           %s\n", site.User)
-	fmt.Printf("Identity File:  %s\n", site.IdentityFile)
-	fmt.Printf("WP Path:        %s\n", site.WPPath)
-	fmt.Printf("Host Type:      %s\n", site.HostType)
-	fmt.Printf("Canonical Host: %s\n", site.CanonicalHost)
+	fmt.Fprintf(stdout, "Alias:          %s\n", site.Alias)
+	fmt.Fprintf(stdout, "Hostname:       %s\n", site.Hostname)
+	fmt.Fprintf(stdout, "Port:           %d\n", site.Port)
+	fmt.Fprintf(stdout, "User:           %s\n", site.User)
+	fmt.Fprintf(stdout, "Identity File:  %s\n", site.IdentityFile)
+	fmt.Fprintf(stdout, "WP Path:        %s\n", site.WPPath)
+	fmt.Fprintf(stdout, "Host Type:      %s\n", site.HostType)
+	fmt.Fprintf(stdout, "Canonical Host: %s\n", site.CanonicalHost)
 	if len(site.Groups) > 0 {
-		fmt.Printf("Groups:         %s\n", strings.Join(site.Groups, ", "))
+		fmt.Fprintf(stdout, "Groups:         %s\n", strings.Join(site.Groups, ", "))
 	}
 	if len(site.Tags) > 0 {
 		for k, v := range site.Tags {
-			fmt.Printf("Tag [%s]:       %s\n", k, v)
+			fmt.Fprintf(stdout, "Tag [%s]:       %s\n", k, v)
 		}
 	}
 	if site.RateLimit != nil {
-		fmt.Printf("Rate Limit:     delay=%s, max_conns=%d\n", site.RateLimit.Delay, site.RateLimit.MaxConns)
+		fmt.Fprintf(stdout, "Rate Limit:     delay=%s, max_conns=%d\n", site.RateLimit.Delay, site.RateLimit.MaxConns)
 	}
 	return nil
 }
@@ -147,14 +147,14 @@ func (c *SitesGroupsCmd) Run(globals *Globals) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(string(data))
+		fmt.Fprintln(stdout, string(data))
 		return nil
 	}
 
-	fmt.Printf("%-20s %s\n", "GROUP", "SITES")
-	fmt.Printf("%-20s %s\n", "-----", "-----")
+	fmt.Fprintf(stdout, "%-20s %s\n", "GROUP", "SITES")
+	fmt.Fprintf(stdout, "%-20s %s\n", "-----", "-----")
 	for _, name := range names {
-		fmt.Printf("%-20s %d\n", name, groupCounts[name])
+		fmt.Fprintf(stdout, "%-20s %d\n", name, groupCounts[name])
 	}
 	return nil
 }
@@ -209,7 +209,7 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
-	fmt.Printf("Updated metadata for %s\n", c.Alias)
+	fmt.Fprintf(stdout, "Updated metadata for %s\n", c.Alias)
 	return nil
 }
 
@@ -235,7 +235,7 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	}
 
 	if len(changed) == 0 {
-		fmt.Printf("No metadata overlay found for %s\n", c.Alias)
+		fmt.Fprintf(stdout, "No metadata overlay found for %s\n", c.Alias)
 		return nil
 	}
 	if globals.DryRun {
@@ -245,7 +245,7 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
-	fmt.Printf("Removed metadata for %s\n", c.Alias)
+	fmt.Fprintf(stdout, "Removed metadata for %s\n", c.Alias)
 	return nil
 }
 
@@ -266,7 +266,7 @@ func (c *SitesTestCmd) Run(globals *Globals) error {
 	}
 
 	if c.All {
-		fmt.Printf("Found %d sites in registry. SSH testing not yet implemented.\n", reg.Len())
+		fmt.Fprintf(stdout, "Found %d sites in registry. SSH testing not yet implemented.\n", reg.Len())
 		return nil
 	}
 
@@ -278,7 +278,7 @@ func (c *SitesTestCmd) Run(globals *Globals) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Site %s found: %s@%s:%d (SSH testing not yet implemented)\n",
+	fmt.Fprintf(stdout, "Site %s found: %s@%s:%d (SSH testing not yet implemented)\n",
 		site.Alias, site.User, site.Hostname, site.Port)
 	return nil
 }

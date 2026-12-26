@@ -17,20 +17,35 @@ func runCLI(t *testing.T, argv ...string) (stdout, stderr string, err error) {
 	stderr, err = captureStderr(t, func() error {
 		var runErr error
 		stdout, runErr = stdoutOf(t, func() error {
-			var cli CLI
-			parser, err := kong.New(&cli, append(slotOptions, kong.DefaultEnvars("WPGO"))...)
-			if err != nil {
-				return err
-			}
-			ctx, err := parser.Parse(argv)
-			if err != nil {
-				return err
-			}
-			return ctx.Run(&cli.Globals)
+			return runArgv(argv)
 		})
 		return runErr
 	})
 	return stdout, stderr, err
+}
+
+// runArgv runs argv as wpgo does.
+func runArgv(argv []string) error {
+	var cli CLI
+	parser, err := kong.New(&cli, append(slotOptions, kong.DefaultEnvars("WPGO"))...)
+	if err != nil {
+		return err
+	}
+	ctx, err := parser.Parse(argv)
+	if err != nil {
+		return err
+	}
+	return ctx.Run(&cli.Globals)
+}
+
+// runCLITo runs argv as wpgo with stdout as its standard output.
+func runCLITo(t *testing.T, stdout *os.File, argv ...string) error {
+	t.Helper()
+	saved := os.Stdout
+	os.Stdout = stdout
+	defer func() { os.Stdout = saved }()
+	_, err := captureStderr(t, func() error { return runArgv(argv) })
+	return err
 }
 
 func configPath() string {

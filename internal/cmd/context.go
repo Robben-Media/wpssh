@@ -65,7 +65,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		}
 	}
 
-	formatter := outfmt.New(g.JSON, g.Plain, g.Fields)
+	formatter := outfmt.NewWithWriter(g.JSON, g.Plain, g.Fields, stdout)
 
 	return &RunContext{
 		Registry:  reg,
@@ -74,7 +74,7 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		Cache:     cacheStore,
 		Formatter: formatter,
 		Globals:   g,
-		Stdout:    os.Stdout,
+		Stdout:    stdout,
 		Stderr:    os.Stderr,
 	}, nil
 }

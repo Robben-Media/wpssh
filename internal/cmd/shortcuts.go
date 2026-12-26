@@ -22,7 +22,7 @@ type HealthCmd struct{}
 func (c *HealthCmd) Run(g *Globals) error {
 	return runScript(g, scripts.ScriptHealthCheck, nil, func(output string, globals *Globals) error {
 		if globals.JSON {
-			fmt.Println(output)
+			fmt.Fprintln(stdout, output)
 			return nil
 		}
 		return formatHealthOutput(output)
@@ -62,7 +62,7 @@ type StatusCmd struct{}
 func (c *StatusCmd) Run(g *Globals) error {
 	return runScript(g, scripts.ScriptHealthCheck, nil, func(output string, globals *Globals) error {
 		if globals.JSON {
-			fmt.Println(output)
+			fmt.Fprintln(stdout, output)
 			return nil
 		}
 		return formatStatusOutput(output)
@@ -82,7 +82,7 @@ type updateStep struct {
 
 func (c *UpdateAllCmd) Run(g *Globals) error {
 	// In JSON mode stdout holds the result only. A dry run has no progress.
-	var progress io.Writer = os.Stdout
+	var progress io.Writer = stdout
 	if g.JSON {
 		progress = os.Stderr
 	}
@@ -177,11 +177,11 @@ func (c *ClearCacheCmd) Run(g *Globals) error {
 	return runScript(g, scripts.ScriptCacheClear, nil, func(output string, globals *Globals) error {
 		steps, err := cacheSteps(output)
 		if globals.JSON {
-			fmt.Println(output)
+			fmt.Fprintln(stdout, output)
 			return err
 		}
 		for _, step := range steps {
-			fmt.Printf("  %-25s %s\n", step.Step, strings.ToUpper(step.Status))
+			fmt.Fprintf(stdout, "  %-25s %s\n", step.Step, strings.ToUpper(step.Status))
 		}
 		return err
 	})
@@ -270,7 +270,7 @@ func runScript(g *Globals, scriptName string, args []string, format func(string,
 
 	if result.ExitCode != 0 {
 		if output != "" {
-			fmt.Println(output)
+			fmt.Fprintln(stdout, output)
 		}
 		return fmt.Errorf("%s exited %d: %s", scriptName, result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
@@ -333,21 +333,21 @@ func formatHealthOutput(output string) error {
 		DiskUsage     string      `json:"disk_usage"`
 	}
 	if err := json.Unmarshal([]byte(output), &h); err != nil {
-		fmt.Println(output)
+		fmt.Fprintln(stdout, output)
 		return nil
 	}
 
-	fmt.Println("=== Site Health Check ===")
-	fmt.Printf("  WordPress:     %s\n", h.CoreVersion)
-	fmt.Printf("  PHP:           %s\n", h.PHPVersion)
-	fmt.Printf("  Site URL:      %s\n", h.SiteURL)
-	fmt.Printf("  Home URL:      %s\n", h.HomeURL)
-	fmt.Printf("  Plugins:       %s installed, %s updates available\n", h.PluginCount, h.PluginUpdates)
-	fmt.Printf("  Themes:        %s installed, active: %s\n", h.ThemeCount, h.ActiveTheme)
-	fmt.Printf("  Database:      %s (%s tables)\n", h.DBSize, h.DBTableCount)
-	fmt.Printf("  Admin users:   %s\n", h.AdminCount)
-	fmt.Printf("  Cron:          %s\n", h.CronStatus)
-	fmt.Printf("  Disk usage:    %s\n", h.DiskUsage)
+	fmt.Fprintln(stdout, "=== Site Health Check ===")
+	fmt.Fprintf(stdout, "  WordPress:     %s\n", h.CoreVersion)
+	fmt.Fprintf(stdout, "  PHP:           %s\n", h.PHPVersion)
+	fmt.Fprintf(stdout, "  Site URL:      %s\n", h.SiteURL)
+	fmt.Fprintf(stdout, "  Home URL:      %s\n", h.HomeURL)
+	fmt.Fprintf(stdout, "  Plugins:       %s installed, %s updates available\n", h.PluginCount, h.PluginUpdates)
+	fmt.Fprintf(stdout, "  Themes:        %s installed, active: %s\n", h.ThemeCount, h.ActiveTheme)
+	fmt.Fprintf(stdout, "  Database:      %s (%s tables)\n", h.DBSize, h.DBTableCount)
+	fmt.Fprintf(stdout, "  Admin users:   %s\n", h.AdminCount)
+	fmt.Fprintf(stdout, "  Cron:          %s\n", h.CronStatus)
+	fmt.Fprintf(stdout, "  Disk usage:    %s\n", h.DiskUsage)
 
 	return nil
 }
@@ -364,16 +364,16 @@ func formatStatusOutput(output string) error {
 		SiteURL       string      `json:"site_url"`
 	}
 	if err := json.Unmarshal([]byte(output), &h); err != nil {
-		fmt.Println(output)
+		fmt.Fprintln(stdout, output)
 		return nil
 	}
 
-	fmt.Printf("WP %s | PHP %s | %s plugins", h.CoreVersion, h.PHPVersion, h.PluginCount)
+	fmt.Fprintf(stdout, "WP %s | PHP %s | %s plugins", h.CoreVersion, h.PHPVersion, h.PluginCount)
 	if h.PluginUpdates.n == nil || *h.PluginUpdates.n > 0 {
-		fmt.Printf(" (%s updates)", h.PluginUpdates)
+		fmt.Fprintf(stdout, " (%s updates)", h.PluginUpdates)
 	}
-	fmt.Printf(" | %s themes | DB %s\n", h.ThemeCount, h.DBSize)
-	fmt.Printf("%s\n", h.SiteURL)
+	fmt.Fprintf(stdout, " | %s themes | DB %s\n", h.ThemeCount, h.DBSize)
+	fmt.Fprintf(stdout, "%s\n", h.SiteURL)
 
 	return nil
 }

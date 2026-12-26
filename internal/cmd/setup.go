@@ -26,7 +26,7 @@ func (c *SetupCmd) Run(g *Globals) error {
 	if err := g.checkOneSite(); err != nil {
 		return err
 	}
-	return c.runWithIO(g, os.Stdin, os.Stdout)
+	return c.runWithIO(g, os.Stdin, stdout)
 }
 
 // setupResult is the JSON form of what setup did. Status is "saved",
