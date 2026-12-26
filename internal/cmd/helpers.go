@@ -3,7 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 
+	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
@@ -40,7 +43,8 @@ func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) e
 }
 
 // runCheck runs cmd, a wp-cli check that answers with its exit status, and
-// prints the answer about subject. A dry run gets no answer and prints none.
+// prints the answer about subject. A dry run gets no answer and prints none,
+// and a command that could not answer is an error.
 func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, subject string) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
@@ -61,10 +65,35 @@ func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, subject string) 
 	words := checkWords[check]
 	answer := words.yes
 	if result.ExitCode != 0 {
+		if !answersNo(cmd.Name(), result) {
+			return fmt.Errorf("wp %s gave no answer (exit %d): %s", cmd.Name(), result.ExitCode, strings.TrimSpace(result.Stderr))
+		}
 		answer = words.no
 	}
 	fmt.Fprintf(rc.Stdout, "%s %s.\n", subject, answer)
 	return nil
+}
+
+// errorLine matches what wp-cli, or a shell whose cd failed, writes to stderr
+// when it stops with exit status 1.
+var errorLine = regexp.MustCompile(`(?m)^(Error:|\S*sh:.*\bcd:)`)
+
+// noErrors holds the wp-cli errors that are the answer "no" to a check.
+var noErrors = map[string]string{
+	"core is-installed": "does not seem to be a WordPress installation",
+	"role exists":       "does not exist",
+}
+
+// answersNo reports whether a check that did not exit 0 answered "no". Exit
+// status 1 means that, unless stderr says why the check itself failed.
+func answersNo(name string, result internalssh.ExecResult) bool {
+	if result.ExitCode != 1 {
+		return false
+	}
+	if no, ok := noErrors[name]; ok && strings.Contains(result.Stderr, no) {
+		return true
+	}
+	return !errorLine.MatchString(result.Stderr)
 }
 
 // checkWords says how each check's two answers read after its target.

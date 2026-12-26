@@ -60,3 +60,52 @@ func TestDryRunChecksGiveNoAnswer(t *testing.T) {
 		})
 	}
 }
+
+// TestChecksReportFailuresAsErrors checks that a command which could not
+// answer is an error, and that exit status 1 with harmless output is still
+// "no". wp-cli also exits 1 for most errors and prints them after "Error:".
+func TestChecksReportFailuresAsErrors(t *testing.T) {
+	failures := map[string]remoteAnswer{
+		"wp missing":         {stderr: "bash: line 1: wp: command not found\n", status: 127},
+		"PHP crash":          {stderr: "PHP Fatal error:  Allowed memory size exhausted\n", status: 255},
+		"database down":      {stderr: "Error: Error establishing a database connection.\n", status: 1},
+		"path missing, bash": {stderr: "bash: line 1: cd: /srv/none: No such file or directory\n", status: 1},
+		"path missing, zsh":  {stderr: "zsh:cd:1: no such file or directory: /srv/none\n", status: 1},
+	}
+	warning := remoteAnswer{stderr: "PHP Deprecated:  Something old in /srv/demo.php on line 3\n", status: 1}
+
+	for _, tc := range checkCases {
+		t.Run(tc.name(), func(t *testing.T) {
+			var answer remoteAnswer
+			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return answer })
+			for name, failure := range failures {
+				answer = failure
+				if out, _, err := runCLI(t, tc.on()...); err == nil || out != "" {
+					t.Errorf("%s: printed %q, %v; want only an error", name, out, err)
+				} else if !strings.Contains(err.Error(), strings.TrimSpace(failure.stderr)) {
+					t.Errorf("%s: err = %q, want the remote message", name, err)
+				}
+			}
+			answer = warning
+			if out, _, err := runCLI(t, tc.on()...); err != nil || out != tc.no+"\n" {
+				t.Errorf("with a PHP warning: %q, %v; want %q", out, err, tc.no)
+			}
+		})
+	}
+
+	// These two checks give the answer "no" as a wp-cli error.
+	for _, tc := range []struct {
+		check  checkCase
+		stderr string
+	}{
+		{checkCases[0], "Error: This does not seem to be a WordPress installation.\nThe used path is: /srv/www/\n"},
+		{checkCases[7], "Error: Role with ID 'demo' does not exist.\n"},
+	} {
+		t.Run(tc.check.name()+" answered by an error", func(t *testing.T) {
+			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: tc.stderr, status: 1} })
+			if out, _, err := runCLI(t, tc.check.on()...); err != nil || out != tc.check.no+"\n" {
+				t.Errorf("%q, %v; want %q", out, err, tc.check.no)
+			}
+		})
+	}
+}
