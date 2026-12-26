@@ -89,7 +89,7 @@ func serve(ctx context.Context, server *http.Server, drain time.Duration, listen
 	}()
 	err := listen()
 	if errors.Is(err, http.ErrServerClosed) {
-		if err := <-shutdown; err != nil {
+		if err = <-shutdown; err != nil {
 			return fmt.Errorf("shut down with requests still open: %w", err)
 		}
 		return nil

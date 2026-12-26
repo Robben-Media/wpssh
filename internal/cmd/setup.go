@@ -132,7 +132,7 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 	if ok, err := p.yesNo("Configure default output format?", true); err != nil {
 		return false, err
 	} else if ok {
-		format, err := p.choice("Default format", cfg.DefaultFormat, []string{"table", "json", "plain"})
+		format, err := p.choice("Default format", cfg.DefaultFormat, []string{"table", formatJSON, formatPlain})
 		if err != nil {
 			return false, err
 		}
@@ -267,10 +267,10 @@ func normalizeFormat(v string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "table":
 		return "table", true
-	case "json":
-		return "json", true
-	case "plain":
-		return "plain", true
+	case formatJSON:
+		return formatJSON, true
+	case formatPlain:
+		return formatPlain, true
 	default:
 		return "", false
 	}

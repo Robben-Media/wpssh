@@ -307,7 +307,7 @@ func (c *SitesTestCmd) Run(globals *Globals) error {
 		}
 		result := siteTest{Site: site.Alias, Hostname: site.Hostname, Status: "ok"}
 		if err := testLogin(limiter, site); err != nil {
-			result.Status, result.Error = "failed", err.Error()
+			result.Status, result.Error = statusFailed, err.Error()
 			failed++
 		}
 		results = append(results, result)

@@ -69,6 +69,9 @@ func (c *StatusCmd) Run(g *Globals) error {
 	})
 }
 
+// statusFailed marks a step or site that failed in a command's output.
+const statusFailed = "failed"
+
 // UpdateAllCmd updates core, all plugins, and all themes, then clears cache.
 // It runs every step, then returns an error if any of them failed.
 type UpdateAllCmd struct{}
@@ -121,7 +124,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 		}
 		if err != nil {
 			failed = append(failed, name)
-			steps = append(steps, updateStep{Step: name, Status: "failed", Error: err.Error()})
+			steps = append(steps, updateStep{Step: name, Status: statusFailed, Error: err.Error()})
 			fmt.Fprintf(progress, "  FAILED: %v\n", err)
 			return
 		}
@@ -157,7 +160,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	if g.JSON {
 		status := "ok"
 		if len(failed) > 0 {
-			status = "failed"
+			status = statusFailed
 		}
 		if err := rc.Formatter.Format(map[string]any{"status": status, "steps": steps}); err != nil {
 			return err

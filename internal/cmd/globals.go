@@ -26,6 +26,12 @@ type Globals struct {
 	given map[string]bool // flag name → given, see AfterApply
 }
 
+// Values of the saved default_format. The third is "table".
+const (
+	formatJSON  = "json"
+	formatPlain = "plain"
+)
+
 // AfterApply notes which flags were given, on the command line or through a
 // WPGO_ variable. A script that passes an empty variable gives the flag too.
 //
@@ -45,8 +51,8 @@ func (g *Globals) AfterApply(ctx *kong.Context) error {
 	if err != nil {
 		return nil
 	}
-	g.JSON = cfg.DefaultFormat == "json"
-	g.Plain = cfg.DefaultFormat == "plain"
+	g.JSON = cfg.DefaultFormat == formatJSON
+	g.Plain = cfg.DefaultFormat == formatPlain
 	return nil
 }
 

@@ -172,7 +172,7 @@ func TestSetupDefaultSitePrompt(t *testing.T) {
 			cfg.DefaultSite = "site"
 			var out strings.Builder
 			// Yes to the site, the answer, then no to every other section.
-			changed, err := runInteractiveSetup(&cfg, strings.NewReader("y\n"+answer+"\nn\nn\nn\nn\n"), &out)
+			changed, err := runInteractiveSetup(&cfg, strings.NewReader("y\n"+answer+"\n"+strings.Repeat("n\n", 4)), &out)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -222,7 +222,7 @@ func TestSetupSavesAnEmptyGroup(t *testing.T) {
 	add := func() bool {
 		t.Helper()
 		// No to the other sections, yes to groups, then one group with no alias.
-		changed, err := runInteractiveSetup(&cfg, strings.NewReader("n\nn\nn\nn\ny\nmine\n\n\n"), io.Discard)
+		changed, err := runInteractiveSetup(&cfg, strings.NewReader(strings.Repeat("n\n", 4)+"y\nmine\n\n\n"), io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}

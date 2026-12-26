@@ -89,8 +89,12 @@ func TestRegistryDNS(t *testing.T) {
 func TestSavedDelayReachesTheConnection(t *testing.T) {
 	const delay = 700 * time.Millisecond
 	for name, save := range map[string]func(t *testing.T){
-		"default": func(t *testing.T) { setConfig(t, "default_rate_limit", map[string]any{"delay": delay}) },
+		"default": func(t *testing.T) {
+			t.Helper()
+			setConfig(t, "default_rate_limit", map[string]any{"delay": delay})
+		},
 		"site": func(t *testing.T) {
+			t.Helper()
 			overlay := fmt.Sprintf(`{"sites":{"site":{"rate_limit":{"delay_ms":%d}}}}`, delay.Milliseconds())
 			if err := os.WriteFile(filepath.Join(filepath.Dir(configPath()), "sites.json"), []byte(overlay), 0o600); err != nil {
 				t.Fatal(err)
