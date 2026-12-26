@@ -41,6 +41,9 @@ func (c *RawCmd) runWithIO(g *Globals, stdin io.Reader) error {
 	}
 	nested := adapter.BehindGateway(site)
 	if nested {
+		if strings.ContainsAny(strings.Join(c.Args, ""), "\r\n") {
+			return errors.New("wpgo raw refuses a line break on WP Engine, whose SSH gateway does not pass on a command of several lines; put PHP on one line or pipe it to `raw -- eval-file -`")
+		}
 		if err := checkRawArgs(c.Args, true); err != nil {
 			return err
 		}
