@@ -69,7 +69,7 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 	version := strings.TrimSpace(result.Stdout)
 
 	// Store in cache.
-	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore, cache.TTLCore)
+	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore)
 
 	if g.JSON {
 		return rc.Formatter.Format(map[string]string{"version": version})
@@ -116,7 +116,7 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(updates); err == nil {
-		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore, cache.TTLCore)
+		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore)
 	}
 
 	return rc.Formatter.Format(updates)

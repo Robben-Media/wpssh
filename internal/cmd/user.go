@@ -113,7 +113,7 @@ func (c *UserListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(users); err == nil {
-		rc.CacheSet(site, cacheKey, "user list", string(data), cache.CategoryUsers, cache.TTLUsers)
+		rc.CacheSet(site, cacheKey, "user list", string(data), cache.CategoryUsers)
 	}
 
 	return rc.Formatter.Format(users)

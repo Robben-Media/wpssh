@@ -191,3 +191,30 @@ func TestCacheKeepsInstallationsApart(t *testing.T) {
 		}
 	})
 }
+
+// TestConfiguredLifetimeEndsACacheEntry checks that cache_ttls decides how
+// long a result is reused: not at all at zero, and until then otherwise.
+func TestConfiguredLifetimeEndsACacheEntry(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		ttls      map[string]any
+		wantExecs int
+	}{
+		{"zero", map[string]any{"core": 0}, 2},
+		{"an hour", map[string]any{"core": time.Hour}, 1},
+		{"other categories only", map[string]any{"plugins": time.Hour}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "9.9.9\n", 0 })
+			setConfig(t, "cache_ttls", tc.ttls)
+			for range 2 {
+				if out, _, err := runCLI(t, "-s", "site", "core", "version"); err != nil || out != "9.9.9\n" {
+					t.Fatalf("core version = %q, %v", out, err)
+				}
+			}
+			if got := len(execs()); got != tc.wantExecs {
+				t.Errorf("two reads asked the site %d times, want %d", got, tc.wantExecs)
+			}
+		})
+	}
+}

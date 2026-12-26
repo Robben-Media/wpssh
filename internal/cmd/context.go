@@ -194,8 +194,9 @@ func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) stri
 	return entry.Data
 }
 
-// CacheSet stores a result in the cache. Handles nil cache gracefully.
-func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string, ttlSeconds int) {
+// CacheSet stores a result for as long as the config's cache_ttls gives its
+// category. Handles nil cache gracefully.
+func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string) {
 	if rc.Cache == nil {
 		return
 	}
@@ -205,11 +206,26 @@ func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, da
 		Command:    command,
 		Data:       data,
 		FetchedAt:  time.Now(),
-		TTLSeconds: ttlSeconds,
+		TTLSeconds: int(cacheTTL(rc.Config.CacheTTLs, category).Seconds()),
 		Category:   category,
 	}
 	if err := rc.Cache.Set(entry); err != nil && rc.Globals.Verbose {
 		fmt.Fprintf(rc.Stderr, "[cache] store error: %v\n", err)
+	}
+}
+
+func cacheTTL(ttls config.CacheTTLConfig, category string) time.Duration {
+	switch category {
+	case cache.CategoryPlugins:
+		return ttls.Plugins
+	case cache.CategoryThemes:
+		return ttls.Themes
+	case cache.CategoryCore:
+		return ttls.Core
+	case cache.CategoryUsers:
+		return ttls.Users
+	default:
+		return 0
 	}
 }
 

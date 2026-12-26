@@ -121,7 +121,7 @@ func (c *PluginListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(plugins); err == nil {
-		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins, cache.TTLPlugins)
+		rc.CacheSet(site, cacheKey, "plugin list", string(data), cache.CategoryPlugins)
 	}
 
 	return rc.Formatter.Format(plugins)

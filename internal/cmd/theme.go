@@ -113,7 +113,7 @@ func (c *ThemeListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(themes); err == nil {
-		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes, cache.TTLThemes)
+		rc.CacheSet(site, cacheKey, "theme list", string(data), cache.CategoryThemes)
 	}
 
 	return rc.Formatter.Format(themes)

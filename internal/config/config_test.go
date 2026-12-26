@@ -202,6 +202,35 @@ func TestDefaultPaths_XDGOverride(t *testing.T) {
 	}
 }
 
+func TestLoadKeepsConfiguredCacheLifetimes(t *testing.T) {
+	defaults := DefaultConfig().CacheTTLs
+	oneSet := defaults
+	oneSet.Core = 5 * time.Minute
+
+	for _, tc := range []struct {
+		name, content string
+		want          CacheTTLConfig
+	}{
+		{"none", `{}`, defaults},
+		{"one", `{"cache_ttls":{"core":300000000000}}`, oneSet},
+		{"all zero", `{"cache_ttls":{"plugins":0,"themes":0,"core":0,"users":0,"options":0,"snapshot":0}}`, CacheTTLConfig{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.CacheTTLs != tc.want {
+				t.Errorf("cache lifetimes = %+v, want %+v", cfg.CacheTTLs, tc.want)
+			}
+		})
+	}
+}
+
 func TestEnsureDirs(t *testing.T) {
 	tmpDir := t.TempDir()
 	paths := Paths{
@@ -242,8 +271,5 @@ func TestMergeConfig(t *testing.T) {
 	}
 	if merged.DefaultRateLimit.MaxConns != defaults.DefaultRateLimit.MaxConns {
 		t.Errorf("default rate limit should be from defaults, got %d", merged.DefaultRateLimit.MaxConns)
-	}
-	if merged.CacheTTLs.Plugins != defaults.CacheTTLs.Plugins {
-		t.Errorf("cache TTLs should be from defaults")
 	}
 }
