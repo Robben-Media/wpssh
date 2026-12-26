@@ -322,7 +322,11 @@ func slotArgv(leaf *kong.Node, slot int, value string) (argv []string, name stri
 	seen := 0
 	fill := func(v *kong.Value, prefix string) {
 		val := "1"
-		switch kind := v.Target.Kind(); {
+		typ := v.Target.Type()
+		if typ.Kind() == reflect.Pointer {
+			typ = typ.Elem()
+		}
+		switch kind := typ.Kind(); {
 		case v.Enum != "":
 			val = strings.Split(v.Enum, ",")[0]
 		case kind == reflect.String || kind == reflect.Slice:

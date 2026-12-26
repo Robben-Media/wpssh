@@ -33,7 +33,10 @@ type (
 type (
 	CommentCreateCmd struct{}
 	CommentUpdateCmd struct {
-		ID int `arg:"" help:"Comment ID"`
+		ID        int     `arg:"" help:"Comment ID"`
+		Content   *string `help:"New text" name:"comment_content"`
+		Author    *string `help:"New author name" name:"comment_author"`
+		AuthorURL *string `help:"New author URL" name:"comment_author_url"`
 	}
 )
 
@@ -73,7 +76,13 @@ func (c *CommentCreateCmd) Run(g *Globals) error {
 }
 
 func (c *CommentUpdateCmd) Run(g *Globals) error {
-	return execPassthrough(g, wpcli.New("comment", "update").Arg(fmt.Sprint(c.ID)))
+	cmd, err := withFields(wpcli.New("comment", "update").Arg(fmt.Sprint(c.ID)),
+		field{"comment_content", c.Content}, field{"comment_author", c.Author},
+		field{"comment_author_url", c.AuthorURL})
+	if err != nil {
+		return err
+	}
+	return execPassthrough(g, cmd)
 }
 
 func (c *CommentDeleteCmd) Run(g *Globals) error {

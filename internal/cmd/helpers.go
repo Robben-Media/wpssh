@@ -103,3 +103,28 @@ var checkWords = map[wpcli.Word]struct{ yes, no string }{
 	"exists":       {"exists", "does not exist"},
 	"has":          {"is defined", "is not defined"},
 }
+
+// field is a wp-cli --name=value flag of an update command. value is nil when
+// the caller did not give it, and may be empty to clear the field.
+type field struct {
+	name  string
+	value *string
+}
+
+// withFields adds the given fields to cmd. It fails when there is none,
+// because an update without a change would report success and do nothing.
+func withFields(cmd *wpcli.Command, fields ...field) (*wpcli.Command, error) {
+	names := make([]string, len(fields))
+	given := false
+	for i, f := range fields {
+		names[i] = "--" + f.name
+		if f.value != nil {
+			cmd.Flag(f.name, *f.value)
+			given = true
+		}
+	}
+	if !given {
+		return nil, fmt.Errorf("nothing was run: give at least one field to change: %s", strings.Join(names, ", "))
+	}
+	return cmd, nil
+}

@@ -38,7 +38,12 @@ type UserGetCmd struct {
 	User string `arg:"" help:"User ID or login"`
 }
 type UserUpdateCmd struct {
-	User string `arg:"" help:"User ID or login"`
+	User        string  `arg:"" help:"User ID or login"`
+	DisplayName *string `help:"New display name" name:"display_name"`
+	FirstName   *string `help:"New first name" name:"first_name"`
+	LastName    *string `help:"New last name" name:"last_name"`
+	Nickname    *string `help:"New nickname"`
+	URL         *string `help:"New website URL" name:"user_url"`
 }
 type UserSetRoleCmd struct {
 	User string `arg:"" help:"User ID or login"`
@@ -197,6 +202,12 @@ func (c *UserGetCmd) Run(g *Globals) error {
 }
 
 func (c *UserUpdateCmd) Run(g *Globals) error {
+	cmd, err := withFields(wpcli.New("user", "update").Arg(c.User),
+		field{"display_name", c.DisplayName}, field{"first_name", c.FirstName}, field{"last_name", c.LastName},
+		field{"nickname", c.Nickname}, field{"user_url", c.URL})
+	if err != nil {
+		return err
+	}
 	rc, err := NewRunContext(g)
 	if err != nil {
 		return err
@@ -207,8 +218,7 @@ func (c *UserUpdateCmd) Run(g *Globals) error {
 		return err
 	}
 
-	result, err := rc.ExecWP(context.Background(), site,
-		wpcli.New("user", "update").Arg(c.User))
+	result, err := rc.ExecWP(context.Background(), site, cmd)
 	if err != nil {
 		return err
 	}
