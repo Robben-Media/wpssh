@@ -22,6 +22,9 @@ type SetupCmd struct {
 }
 
 func (c *SetupCmd) Run(g *Globals) error {
+	if err := g.checkOneSite(); err != nil {
+		return err
+	}
 	return c.runWithIO(g, os.Stdin, os.Stdout)
 }
 

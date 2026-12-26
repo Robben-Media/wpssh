@@ -125,3 +125,36 @@ func TestSetupDryRunWritesNothing(t *testing.T) {
 		})
 	}
 }
+
+// TestSetupRefusesIgnoredSelectors checks that setup refuses the selectors it
+// would ignore, given as a flag or as a variable, and saves nothing.
+func TestSetupRefusesIgnoredSelectors(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"sites":            {"--sites=alpha,beta"},
+		"group":            {"--group=all"},
+		"empty sites":      {"--sites="},
+		"empty group":      {"--group="},
+		"empty site":       {"--site="},
+		"empty WPGO_SITES": nil,
+		"empty WPGO_GROUP": nil,
+		"empty WPGO_SITE":  nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			for _, v := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"} {
+				t.Setenv(v, "")
+			}
+			if _, variable, ok := strings.Cut(name, " WPGO_"); ok {
+				t.Setenv("WPGO_"+variable, "")
+			}
+			out, _, err := runCLI(t, append(argv, "setup", "--non-interactive", "--default-site=new-site")...)
+			if err == nil || !strings.Contains(err.Error(), "--site") {
+				t.Errorf("err = %v, want a refusal that names --site", err)
+			}
+			if entries, _ := os.ReadDir(home); len(entries) != 0 || out != "" {
+				t.Errorf("printed %q and created %v, want nothing", out, entries)
+			}
+		})
+	}
+}

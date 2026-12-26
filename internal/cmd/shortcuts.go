@@ -111,7 +111,7 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 		if result.ExitCode != 0 {
 			failed = append(failed, step.name)
 			fmt.Printf("  WARNING (exit %d): %s\n", result.ExitCode, strings.TrimSpace(result.Stderr))
-		} else {
+		} else if !g.DryRun {
 			fmt.Printf("  OK (%s)\n", result.Duration.Round(time.Millisecond))
 		}
 	}
@@ -124,20 +124,25 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	}
 	bashCmd := fmt.Sprintf("bash -s <<'WPGO_SCRIPT'\n%s\nWPGO_SCRIPT", script)
 	result, err := rc.ExecScript(ctx, site, bashCmd)
+	if err == nil && result.ExitCode == 0 && !g.DryRun {
+		_, err = cacheSteps(extractJSON(result.Stdout))
+	}
 	if err != nil {
 		failed = append(failed, "cache")
 		fmt.Printf("  Cache clear error: %v\n", err)
 	} else if result.ExitCode != 0 {
 		failed = append(failed, "cache")
 		fmt.Printf("  Cache clear warning (exit %d)\n", result.ExitCode)
-	} else {
+	} else if !g.DryRun {
 		fmt.Println("  OK")
 	}
 
 	if len(failed) > 0 {
 		return fmt.Errorf("update-all failed for: %s (see the output above)", strings.Join(failed, ", "))
 	}
-	fmt.Println("Update complete.")
+	if !g.DryRun {
+		fmt.Println("Update complete.")
+	}
 	return nil
 }
 
@@ -146,36 +151,52 @@ type ClearCacheCmd struct{}
 
 func (c *ClearCacheCmd) Run(g *Globals) error {
 	return runScript(g, scripts.ScriptCacheClear, nil, func(output string, globals *Globals) error {
+		steps, err := cacheSteps(output)
 		if globals.JSON {
 			fmt.Println(output)
-			return nil
+			return err
 		}
-		var result struct {
-			Status string `json:"status"`
-			Steps  []struct {
-				Step   string `json:"step"`
-				Status string `json:"status"`
-			} `json:"steps"`
+		for _, step := range steps {
+			fmt.Printf("  %-25s %s\n", step.Step, strings.ToUpper(step.Status))
 		}
-		if err := json.Unmarshal([]byte(output), &result); err != nil {
-			fmt.Println(output)
-			return nil
-		}
-		for _, step := range result.Steps {
-			icon := "OK"
-			if step.Status == "failed" {
-				icon = "FAILED"
-			} else if step.Status == "skipped" {
-				icon = "SKIPPED"
-			}
-			fmt.Printf("  %-25s %s\n", step.Step, icon)
-		}
-		return nil
+		return err
 	})
 }
 
+// cacheStep is one step in the report of cache-clear.sh.
+type cacheStep struct {
+	Step   string `json:"step"`
+	Status string `json:"status"`
+}
+
+// cacheSteps returns the steps that cache-clear.sh reported in output, and an
+// error unless output is such a report and says that every step succeeded or
+// was not needed.
+func cacheSteps(output string) ([]cacheStep, error) {
+	var report struct {
+		Status string      `json:"status"`
+		Steps  []cacheStep `json:"steps"`
+	}
+	if err := json.Unmarshal([]byte(output), &report); err != nil {
+		return nil, fmt.Errorf("cache clear returned no result: %q", output)
+	}
+	var failed []string
+	for _, step := range report.Steps {
+		if step.Status != "ok" && step.Status != "skipped" {
+			failed = append(failed, step.Step)
+		}
+	}
+	if len(failed) > 0 {
+		return report.Steps, fmt.Errorf("cache clear failed for: %s", strings.Join(failed, ", "))
+	}
+	if report.Status != "ok" || len(report.Steps) == 0 {
+		return report.Steps, fmt.Errorf("cache clear reported no success: %q", output)
+	}
+	return report.Steps, nil
+}
+
 // runScript executes an embedded script on the target site via RunContext
-// and passes output to a formatter function.
+// and passes output to a formatter function. A dry run has no output to pass.
 func runScript(g *Globals, scriptName string, args []string, format func(string, *Globals) error) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
@@ -211,6 +232,9 @@ func runScript(g *Globals, scriptName string, args []string, format func(string,
 	result, err := rc.ExecScript(ctx, site, cmd)
 	if err != nil {
 		return fmt.Errorf("execute script: %w", err)
+	}
+	if g.DryRun {
+		return nil
 	}
 
 	if g.Verbose && result.Stderr != "" {

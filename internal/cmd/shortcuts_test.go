@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -14,13 +16,14 @@ import (
 // shellSite is an sshSite whose server runs each command in bash, starting in
 // the login directory, with a stand-in `wp` that succeeds and logs the
 // directory it ran in. calls returns that log, one "directory: arguments" line
-// per run. env adds variables to the server's shell.
+// per run. env adds variables to the server's shell; wp fails for the
+// arguments in FAILING, and first runs the bash code in STUB.
 func shellSite(t *testing.T, env ...string) (login string, calls func() string) {
 	t.Helper()
 	login = t.TempDir()
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
-	wp := "#!/bin/bash\necho \"$PWD: $*\" >> " + log + "\ncase \"$*\" in\n*count*) echo 0;;\n*json*) echo '[]';;\n*) echo ok;;\nesac\n"
+	wp := "#!/bin/bash\necho \"$PWD: $*\" >> " + log + "\neval \"$STUB\"\nif [ \"$*\" = \"$FAILING\" ]; then exit 1; fi\ncase \"$*\" in\n*count*) echo 0;;\n*json*) echo '[]';;\n*) echo ok;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "wp"), []byte(wp), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +46,9 @@ func shellSite(t *testing.T, env ...string) (login string, calls func() string) 
 		return string(b)
 	}
 }
+
+// cacheReport is what cache-clear.sh prints when all went well.
+const cacheReport = `{"status":"ok","steps":[{"step":"cache_flush","status":"ok"}]}`
 
 // stdoutOf returns what run writes to os.Stdout, and its error.
 func stdoutOf(t *testing.T, run func() error) (string, error) {
@@ -106,7 +112,7 @@ func TestUpdateAllReportsFailedSteps(t *testing.T) {
 						return "", 1
 					}
 				}
-				return "{}", 0
+				return cacheReport, 0
 			})
 			out, err := stdoutOf(t, func() error {
 				return (&UpdateAllCmd{}).Run(&Globals{Site: "site", NoCache: true, Yes: true})
@@ -190,6 +196,147 @@ func TestRelativePathStaysInTheLoginDirectory(t *testing.T) {
 				}
 				if err != nil && name != "db export" { // the stand-in wp writes no dump
 					t.Error(err)
+				}
+			})
+		}
+	}
+}
+
+// TestUpdateAllPreviewClaimsNothing checks that a dry run shows the commands
+// and does not report a step or the update as done.
+func TestUpdateAllPreviewClaimsNothing(t *testing.T) {
+	for _, format := range []string{"--json", "--plain"} {
+		t.Run(format, func(t *testing.T) {
+			fakeSite(t, "standard")
+			out, preview, err := runCLI(t, "-s", "site", format, "--yes", "--dry-run", "update-all")
+			if err != nil || strings.Contains(out, "OK") || strings.Contains(out, "complete") || strings.Count(preview, "[dry-run]") != 4 {
+				t.Errorf("stdout = %q, stderr = %q, %v; want the four commands and no result", out, preview, err)
+			}
+		})
+	}
+}
+
+// TestFailedCacheStepIsAnError runs the real cache script with a wp that fails
+// one of its steps, and checks that clear-cache still prints every step and
+// that it and update-all exit non-zero and name the step.
+func TestFailedCacheStepIsAnError(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"table":      {"clear-cache"},
+		"json":       {"--json", "clear-cache"},
+		"update-all": {"--yes", "update-all"},
+	} {
+		for failing, step := range map[string]string{
+			"cache flush":            "cache_flush",
+			"transient delete --all": "transient_delete",
+			"rewrite flush":          "rewrite_flush",
+			"litespeed-purge all":    "litespeed_purge",
+			"rocket clean --confirm": "wp_rocket_clean",
+			"nothing":                "",
+		} {
+			t.Run(name+" failing "+failing, func(t *testing.T) {
+				_, calls := shellSite(t, "FAILING="+failing)
+				out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+				if !strings.Contains(calls(), "rocket clean") {
+					t.Errorf("not every step ran:\n%s", calls())
+				}
+				if step == "" {
+					if err != nil {
+						t.Errorf("without a failure: %v\n%s", err, out)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(err.Error()+out, step) {
+					t.Errorf("err = %v, want one that names %s\n%s", err, step, out)
+				}
+				switch name {
+				case "table":
+					if strings.Count(out, "OK") != 4 || strings.Count(out, "FAILED") != 1 {
+						t.Errorf("printed %q, want all five steps and one of them failed", out)
+					}
+				case "json":
+					var report struct{ Status string }
+					if err := json.Unmarshal([]byte(out), &report); err != nil || report.Status != "failed" {
+						t.Errorf("printed %q, %v; want status failed", out, err)
+					}
+				case "update-all":
+					if strings.Contains(out, "Update complete.") {
+						t.Errorf("printed %q although the cache was not cleared", out)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestFailedPluginCheckIsAFailedCacheStep checks that a cache plugin is skipped
+// only when the site says that it is not active, not when it gave no answer.
+func TestFailedPluginCheckIsAFailedCacheStep(t *testing.T) {
+	for plugin, step := range map[string]string{"litespeed-cache": "litespeed_purge", "wp-rocket": "wp_rocket_clean"} {
+		for _, argv := range [][]string{{"clear-cache"}, {"--yes", "update-all"}} {
+			for name, tc := range map[string]struct {
+				answer string
+				fails  bool
+			}{
+				"not active":    {"exit 1", false},
+				"PHP warning":   {"echo 'PHP Warning:  Something' >&2; exit 1", false},
+				"crash":         {"exit 255", true},
+				"wp missing":    {"exit 127", true},
+				"database down": {"echo 'Error: Error establishing a database connection.' >&2; exit 1", true},
+			} {
+				t.Run(plugin+" "+name+" in "+argv[len(argv)-1], func(t *testing.T) {
+					shellSite(t, `STUB=case "$*" in "plugin is-active `+plugin+`") `+tc.answer+`;; esac`)
+					out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...)
+					if (err != nil) != tc.fails {
+						t.Errorf("printed %q, %v; want failure = %v", out, err, tc.fails)
+					}
+					if tc.fails && !strings.Contains(out+fmt.Sprint(err), step) {
+						t.Errorf("printed %q, %v; want it to name %s", out, err, step)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestCacheReportWithoutSuccessIsAnError checks that both cache commands succeed
+// only on a report that says so for each step and as a whole.
+func TestCacheReportWithoutSuccessIsAnError(t *testing.T) {
+	const step = `{"step":"cache_flush","status":"ok"}`
+	for report, ok := range map[string]bool{
+		`{"status":"ok","steps":[` + step + `]}`:                                      true,
+		`{"status":"failed"}`:                                                         false,
+		`{"status":"failed","steps":[` + step + `]}`:                                  false,
+		`{"status":"ok","steps":[` + step + `,{"step":"rewrite_flush","status":""}]}`: false,
+		`{"status":"ok","steps":[]}`:                                                  false,
+		`{"steps":[` + step + `]}`:                                                    false,
+		`{}`:                                                                          false,
+	} {
+		for _, argv := range [][]string{{"clear-cache"}, {"--yes", "update-all"}} {
+			t.Run(argv[len(argv)-1]+" "+report, func(t *testing.T) {
+				sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+					if strings.Contains(command, "bash -s") {
+						return report, 0
+					}
+					return "", 0
+				})
+				if out, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); (err == nil) != ok {
+					t.Errorf("printed %q, %v; want success = %v", out, err, ok)
+				}
+			})
+		}
+	}
+}
+
+// TestScriptPreviewsShowOnlyTheCommand checks that a dry run of the script
+// shortcuts prints no result, because there is none.
+func TestScriptPreviewsShowOnlyTheCommand(t *testing.T) {
+	for _, command := range []string{"health", "status", "clear-cache"} {
+		for _, format := range []string{"--json", "--plain"} {
+			t.Run(command+" "+format, func(t *testing.T) {
+				fakeSite(t, "standard")
+				out, preview, err := runCLI(t, "-s", "site", format, "--dry-run", command)
+				if err != nil || out != "" || !strings.Contains(preview, "[dry-run]") {
+					t.Errorf("stdout = %q, stderr = %q, %v; want only the command", out, preview, err)
 				}
 			})
 		}
