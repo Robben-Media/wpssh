@@ -6,8 +6,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Menu commands
-
 type MenuCmd struct {
 	List   MenuListCmd   `cmd:"" help:"List menus"`
 	Create MenuCreateCmd `cmd:"" help:"Create a menu"`

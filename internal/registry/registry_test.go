@@ -195,7 +195,6 @@ func TestSaveMetadata_AtomicWrite(t *testing.T) {
 		t.Errorf("files after save = %v, %v; want only sites.json", entries, err)
 	}
 
-	// Ensure actual file has correct content.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
@@ -413,7 +412,6 @@ func TestRegistry_FilterByTag(t *testing.T) {
 		t.Errorf("expected 2 sites with 'client' tag, got %d", len(tagged))
 	}
 
-	// Filter by tag key + value.
 	specific := reg.Filter(FilterOptions{TagKey: "client", TagValue: "Example Client"})
 	if len(specific) != 1 {
 		t.Errorf("expected 1 site with client=Example Client, got %d", len(specific))

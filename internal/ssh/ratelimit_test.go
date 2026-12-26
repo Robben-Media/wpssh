@@ -102,7 +102,6 @@ func TestSemaphoreBlocksExcessConnections(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Acquire the single slot.
 	release1, err := rl.Acquire(ctx, "test:22")
 	if err != nil {
 		t.Fatalf("first acquire: %v", err)
@@ -131,13 +130,11 @@ func TestSemaphoreBlocksExcessConnections(t *testing.T) {
 		// Expected: still blocking.
 	}
 
-	// Release first slot.
 	release1()
 
 	// Second acquire should complete.
 	select {
 	case <-done:
-		// Success.
 	case <-time.After(2 * time.Second):
 		t.Fatal("second acquire did not complete after release")
 	}
@@ -149,7 +146,6 @@ func TestBackoffIncreasesDelay(t *testing.T) {
 		"test:22": {Delay: baseDelay, MaxConns: 3},
 	})
 
-	// Trigger transport errors.
 	rl.OnTransportError("test:22")
 	got := rl.CurrentDelay("test:22")
 	expected := 200 * time.Millisecond
@@ -188,7 +184,6 @@ func TestRecoveryHalvesDelay(t *testing.T) {
 		"test:22": {Delay: baseDelay, MaxConns: 3},
 	})
 
-	// Increase delay via errors.
 	rl.OnTransportError("test:22") // 200ms
 	rl.OnTransportError("test:22") // 400ms
 

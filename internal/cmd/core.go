@@ -10,8 +10,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Core commands
-
 type CoreCmd struct {
 	Version         CoreVersionCmd         `cmd:"" help:"Show WP version"`
 	CheckUpdate     CoreCheckUpdateCmd     `cmd:"" name:"check-update" help:"Check for core updates"`
@@ -48,7 +46,6 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 	builder := wpcli.New("core", "version")
 	cacheKey := builder.CacheKey()
 
-	// Check cache first.
 	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		version := strings.TrimSpace(cached)
 		if g.JSON {
@@ -68,7 +65,6 @@ func (c *CoreVersionCmd) Run(g *Globals) error {
 
 	version := strings.TrimSpace(result.Stdout)
 
-	// Store in cache.
 	rc.CacheSet(site, cacheKey, "core version", version, cache.CategoryCore)
 
 	if g.JSON {
@@ -93,7 +89,6 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 	builder := wpcli.New("core", "check-update").Format("json")
 	cacheKey := builder.CacheKey()
 
-	// Check cache first.
 	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		updates, err := wpcli.ParseJSON[wpcli.CoreUpdate](cached)
 		if err == nil {
@@ -114,7 +109,6 @@ func (c *CoreCheckUpdateCmd) Run(g *Globals) error {
 		return err
 	}
 
-	// Store in cache.
 	if data, err := json.Marshal(updates); err == nil {
 		rc.CacheSet(site, cacheKey, "core check-update", string(data), cache.CategoryCore)
 	}

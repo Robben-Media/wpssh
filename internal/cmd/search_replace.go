@@ -8,8 +8,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Search-replace command
-
 type SearchReplaceCmd struct {
 	Old string `arg:"" help:"String to search for"`
 	New string `arg:"" help:"Replacement string"`

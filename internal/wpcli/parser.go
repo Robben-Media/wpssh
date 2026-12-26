@@ -51,7 +51,6 @@ func stripWarnings(output string) string {
 		return output
 	}
 
-	// Scan line by line for JSON start
 	lines := strings.Split(output, "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)

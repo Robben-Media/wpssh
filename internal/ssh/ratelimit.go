@@ -95,14 +95,12 @@ func (rl *RateLimiter) getBucket(canonicalHost string) *hostBucket {
 func (rl *RateLimiter) Acquire(ctx context.Context, canonicalHost string) (release func(), err error) {
 	b := rl.getBucket(canonicalHost)
 
-	// Step 1: Acquire semaphore slot.
 	select {
 	case b.sem <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 
-	// Step 2-5: Reserve a time slot atomically.
 	b.timingMu.Lock()
 	now := time.Now()
 	base := b.nextAllowedAt
@@ -113,7 +111,6 @@ func (rl *RateLimiter) Acquire(ctx context.Context, canonicalHost string) (relea
 	b.nextAllowedAt = mySlot
 	b.timingMu.Unlock()
 
-	// Step 6: Sleep until our reserved slot.
 	waitDuration := time.Until(mySlot)
 	if waitDuration > 0 {
 		timer := time.NewTimer(waitDuration)
@@ -127,7 +124,6 @@ func (rl *RateLimiter) Acquire(ctx context.Context, canonicalHost string) (relea
 		}
 	}
 
-	// Step 7: Return release function.
 	released := false
 	return func() {
 		if !released {

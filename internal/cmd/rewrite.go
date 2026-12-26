@@ -2,8 +2,6 @@ package cmd
 
 import "github.com/builtbyrobben/wpssh/internal/wpcli"
 
-// Rewrite commands
-
 type RewriteCmd struct {
 	Flush     RewriteFlushCmd     `cmd:"" help:"Flush rewrite rules"`
 	List      RewriteListCmd      `cmd:"" help:"List rewrite rules"`

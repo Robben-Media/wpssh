@@ -35,7 +35,6 @@ func BehindGateway(site *registry.Site) bool {
 	return saved || detected
 }
 
-// detectFromHostname determines the adapter from hostname patterns.
 func detectFromHostname(hostname string) Adapter {
 	hostname = strings.ToLower(hostname)
 

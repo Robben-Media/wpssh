@@ -134,12 +134,10 @@ func TestInvalidateByCategory(t *testing.T) {
 	}
 	setAll(t, c, entries...)
 
-	// Invalidate only plugins
 	if err := c.Invalidate("site1", []string{"plugins"}); err != nil {
 		t.Fatalf("Invalidate() error: %v", err)
 	}
 
-	// plugins should be gone
 	got, err := c.Get("site1", "k1")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -148,7 +146,6 @@ func TestInvalidateByCategory(t *testing.T) {
 		t.Error("plugins entry should have been invalidated")
 	}
 
-	// themes should remain
 	got, err = c.Get("site1", "k2")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -157,7 +154,6 @@ func TestInvalidateByCategory(t *testing.T) {
 		t.Error("themes entry should still exist")
 	}
 
-	// core should remain
 	got, err = c.Get("site1", "k3")
 	if err != nil {
 		t.Fatalf("Get() error: %v", err)
@@ -177,7 +173,6 @@ func TestInvalidateMultipleCategories(t *testing.T) {
 	}
 	setAll(t, c, entries...)
 
-	// Invalidate plugins + snapshot (simulating plugin update)
 	if err := c.Invalidate("site1", []string{"plugins", "themes"}); err != nil {
 		t.Fatalf("Invalidate() error: %v", err)
 	}
@@ -219,7 +214,6 @@ func TestInvalidateAllCategoriesForSite(t *testing.T) {
 	if got != nil {
 		t.Error("site1 themes should be invalidated")
 	}
-	// site2 should be untouched
 	got, _ = c.Get("site2", "k3")
 	if got == nil {
 		t.Error("site2 plugins should still exist")
@@ -256,7 +250,6 @@ func TestMakeCacheKeyDeterministic(t *testing.T) {
 		t.Errorf("same input produced different keys: %q vs %q", key1, key2)
 	}
 
-	// Different site alias => different key
 	key3 := MakeCacheKey("othersite", "plugin list:--format=json --status=active")
 	if key1 == key3 {
 		t.Error("different site aliases should produce different keys")
@@ -287,7 +280,6 @@ func TestPrune(t *testing.T) {
 	}
 
 	// Expired should be gone (can't use Get since it filters expired anyway)
-	// Verify with stats
 	stats, err := c.Stats()
 	if err != nil {
 		t.Fatalf("Stats() error: %v", err)
@@ -450,7 +442,6 @@ func TestSetOverwritesExisting(t *testing.T) {
 		t.Fatalf("Set() error: %v", err)
 	}
 
-	// Overwrite with new data
 	entry.Data = `[{"name":"new"}]`
 	if err := c.Set(entry); err != nil {
 		t.Fatalf("Set() error: %v", err)

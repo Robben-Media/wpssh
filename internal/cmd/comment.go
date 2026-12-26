@@ -6,8 +6,6 @@ import (
 	"github.com/builtbyrobben/wpssh/internal/wpcli"
 )
 
-// Comment commands
-
 type CommentCmd struct {
 	List      CommentListCmd      `cmd:"" help:"List comments"`
 	Get       CommentGetCmd       `cmd:"" help:"Get comment"`

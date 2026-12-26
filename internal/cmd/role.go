@@ -2,8 +2,6 @@ package cmd
 
 import "github.com/builtbyrobben/wpssh/internal/wpcli"
 
-// Role commands
-
 type RoleCmd struct {
 	List   RoleListCmd   `cmd:"" help:"List roles"`
 	Create RoleCreateCmd `cmd:"" help:"Create a role"`

@@ -40,7 +40,6 @@ func BuiltinGroups() []GroupDef {
 // 2. User-defined groups from config (by alias list)
 // 3. Site metadata group memberships
 func MatchGroup(site *Site, groupName string, userGroups map[string][]string) bool {
-	// Check built-in groups first.
 	for _, g := range BuiltinGroups() {
 		if g.Name == groupName {
 			if g.AutoDetect != nil && g.AutoDetect(site) {
@@ -49,7 +48,6 @@ func MatchGroup(site *Site, groupName string, userGroups map[string][]string) bo
 		}
 	}
 
-	// Check user-defined groups from config.
 	if aliases, ok := userGroups[groupName]; ok {
 		for _, alias := range aliases {
 			if alias == site.Alias {
@@ -58,7 +56,6 @@ func MatchGroup(site *Site, groupName string, userGroups map[string][]string) bo
 		}
 	}
 
-	// Check site's own group memberships from metadata.
 	for _, g := range site.Groups {
 		if g == groupName {
 			return true

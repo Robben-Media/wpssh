@@ -88,7 +88,6 @@ func (p *Pool) Get(ctx context.Context, cfg ClientConfig, canonicalHost string) 
 		return nil, nil, fmt.Errorf("pool is closed")
 	}
 
-	// Check for existing healthy connection.
 	if entry, ok := p.connections[key]; ok {
 		entry.mu.Lock()
 		entry.active++
@@ -256,11 +255,9 @@ func (p *Pool) reapIdle() bool {
 	return false
 }
 
-// dial creates a new SSH connection using the provided config.
 func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Client, error) {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
-	// Build auth methods.
 	var authMethods []ssh.AuthMethod
 
 	// Try identity file first.
