@@ -276,10 +276,13 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 		}
 	}
 
-	// Try SSH agent.
-	signers, err := AgentSigners()
-	if err == nil && len(signers) > 0 {
-		authMethods = append(authMethods, ssh.PublicKeys(signers...))
+	// Try SSH agent. It signs during the handshake below, so its connection
+	// stays open until dial returns.
+	if ag, agentConn, err := agentClient(); err == nil && ag != nil {
+		defer agentConn.Close()
+		if signers, err := ag.Signers(); err == nil && len(signers) > 0 {
+			authMethods = append(authMethods, ssh.PublicKeys(signers...))
+		}
 	}
 
 	if len(authMethods) == 0 {
