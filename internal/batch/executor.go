@@ -110,16 +110,13 @@ func (e *Executor) Execute(ctx context.Context, sites []*registry.Site, fn Comma
 		concurrency = 1
 	}
 
-	// Group sites by canonical host for safe ordering.
-	hostGroups := groupByCanonicalHost(sites)
-
 	if concurrency == 1 {
 		// Sequential execution: process all sites in order.
 		return e.executeSequential(ctx, sites, fn, progress)
 	}
 
 	// Parallel execution with canonical host safety.
-	return e.executeParallel(ctx, hostGroups, fn, concurrency, progress)
+	return e.executeParallel(ctx, groupByCanonicalHost(sites), fn, concurrency, progress)
 }
 
 // executeSequential runs commands one at a time.
