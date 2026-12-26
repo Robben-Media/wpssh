@@ -61,3 +61,58 @@ func TestOptionValuesNeverReachTheCache(t *testing.T) {
 		}
 	}
 }
+
+// TestDryRunLeavesTheCacheAlone checks the three ways a preview could mix with
+// the local cache: storing its own empty result, answering from a stored one
+// instead of showing the command, and dropping stored results it changed
+// nothing about.
+func TestDryRunLeavesTheCacheAlone(t *testing.T) {
+	const pluginRows = `[{"name":"demo-plugin","status":"active","update":"none","version":"1.2.3","auto_update":"off"}]`
+	lists := map[string]struct {
+		run         func(*Globals) error
+		reply, want string
+	}{
+		"plugin list":       {(&PluginListCmd{}).Run, pluginRows, "demo-plugin"},
+		"theme list":        {(&ThemeListCmd{}).Run, `[{"name":"demo-theme","status":"active"}]`, "demo-theme"},
+		"user list":         {(&UserListCmd{}).Run, `[{"ID":1,"user_login":"demo-user"}]`, "demo-user"},
+		"core check-update": {(&CoreCheckUpdateCmd{}).Run, `[{"version":"9.9.9"}]`, "9.9.9"},
+	}
+	for name, tc := range lists {
+		t.Run("first a preview, then "+name, func(t *testing.T) {
+			sshSiteReplying(t, "standard", func(string) (string, uint32) { return tc.reply, 0 })
+			if _, err := stdoutOf(t, func() error { return tc.run(&Globals{Site: "site", DryRun: true}) }); err != nil {
+				t.Fatal(err)
+			}
+			out, err := stdoutOf(t, func() error { return tc.run(&Globals{Site: "site"}) })
+			if err != nil || !strings.Contains(out, tc.want) {
+				t.Errorf("after a preview, %s = %q, %v; want %s", name, out, err, tc.want)
+			}
+		})
+	}
+
+	t.Run("stored results", func(t *testing.T) {
+		execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return pluginRows, 0 })
+		list := func(g Globals) string {
+			t.Helper()
+			g.Site = "site"
+			out, err := stdoutOf(t, func() error { return (&PluginListCmd{}).Run(&g) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		list(Globals{})
+		if out := list(Globals{DryRun: true}); strings.Contains(out, "demo-plugin") {
+			t.Errorf("preview answered from the cache: %q", out)
+		}
+		if _, err := stdoutOf(t, func() error {
+			return (&PluginActivateCmd{Plugin: "demo-plugin"}).Run(&Globals{Site: "site", DryRun: true})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		list(Globals{})
+		if got := execs(); len(got) != 1 {
+			t.Errorf("the site got %d commands, want 1: previews dropped a stored result", len(got))
+		}
+	})
+}

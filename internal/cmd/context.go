@@ -64,8 +64,10 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 	pool := internalssh.NewPool(limiter, 5*time.Minute)
 	sshClient := internalssh.NewSSHClient(pool)
 
+	// A preview runs nothing, so it has no result to store, must not answer
+	// from an earlier one and changes nothing that would outdate one.
 	var cacheStore *cache.Cache
-	if !g.NoCache {
+	if !g.NoCache && !g.DryRun {
 		cacheStore, err = cache.New(paths.CacheDB())
 		if err != nil {
 			// Non-fatal: proceed without cache.
