@@ -49,7 +49,11 @@ type OptionPluckCmd struct {
 }
 
 func (c *OptionGetCmd) Run(g *Globals) error {
-	return execPassthrough(g, wpcli.New("option", "get").Arg(c.Key))
+	cmd := wpcli.New("option", "get").Arg(c.Key)
+	if g.JSON {
+		cmd.Format("json")
+	}
+	return execPassthrough(g, cmd)
 }
 
 func (c *OptionUpdateCmd) Run(g *Globals) error {

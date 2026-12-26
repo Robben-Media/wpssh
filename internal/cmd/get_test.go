@@ -23,3 +23,23 @@ func TestGetPreviewShowsTheCommand(t *testing.T) {
 		})
 	}
 }
+
+// TestOptionGetAsksForTheFormat checks that wp is asked for JSON only when the
+// caller wants it, and that its answer is passed on.
+func TestOptionGetAsksForTheFormat(t *testing.T) {
+	execs := sshSiteReplying(t, "standard", func(command string) (string, uint32) {
+		if strings.Contains(command, "--format='json'") {
+			return "\"demo\"\n", 0
+		}
+		return "demo\n", 0
+	})
+	for _, tc := range []struct {
+		flags []string
+		want  string
+	}{{[]string{"--json"}, "\"demo\"\n"}, {nil, "demo\n"}} {
+		out, _, err := runCLI(t, append(append([]string{"-s", "site"}, tc.flags...), "option", "get", "blogname")...)
+		if err != nil || out != tc.want {
+			t.Errorf("%v: %q, %v; want %q (sent %q)", tc.flags, out, err, tc.want, execs())
+		}
+	}
+}
