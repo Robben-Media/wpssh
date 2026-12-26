@@ -81,7 +81,7 @@ func (c *SSHClient) execInternal(ctx context.Context, cfg ClientConfig, canonica
 		}
 	}
 
-	session, err := client.NewSession()
+	session, err := newSession(ctx, client)
 	if err != nil {
 		// Session creation failure is a transport error — connection may be dead.
 		c.pool.Remove(cfg, canonicalHost)
@@ -136,6 +136,32 @@ func (c *SSHClient) execInternal(ctx context.Context, cfg ClientConfig, canonica
 	}
 
 	return result, nil
+}
+
+// newSession opens a session and gives up when ctx ends first. The open itself
+// takes no context, so it goes on until the server answers or the connection
+// closes, and a session that still comes is closed.
+func newSession(ctx context.Context, client *ssh.Client) (*ssh.Session, error) {
+	type opened struct {
+		session *ssh.Session
+		err     error
+	}
+	result := make(chan opened, 1)
+	go func() {
+		session, err := client.NewSession()
+		result <- opened{session, err}
+	}()
+	select {
+	case o := <-result:
+		return o.session, o.err
+	case <-ctx.Done():
+		go func() {
+			if o := <-result; o.err == nil {
+				o.session.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
 }
 
 // Close shuts down the underlying connection pool.
