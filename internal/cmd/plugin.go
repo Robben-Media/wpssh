@@ -302,7 +302,7 @@ func (c *PluginGetCmd) Run(g *Globals) error {
 
 	cmd := wpcli.New("plugin", "get").Arg(c.Plugin).Format("json")
 	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {

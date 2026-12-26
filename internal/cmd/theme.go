@@ -262,7 +262,7 @@ func (c *ThemeGetCmd) Run(g *Globals) error {
 
 	result, err := rc.ExecWP(context.Background(), site,
 		wpcli.New("theme", "get").Arg(c.Theme).Format("json"))
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {

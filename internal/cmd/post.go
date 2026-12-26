@@ -129,7 +129,7 @@ func (c *PostGetCmd) Run(g *Globals) error {
 
 	result, err := rc.ExecWP(context.Background(), site,
 		wpcli.New("post", "get").Arg(fmt.Sprint(c.ID)).Format("json"))
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {

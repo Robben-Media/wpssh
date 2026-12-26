@@ -183,7 +183,7 @@ func (c *UserGetCmd) Run(g *Globals) error {
 
 	result, err := rc.ExecWP(context.Background(), site,
 		wpcli.New("user", "get").Arg(c.User).Format("json"))
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 	if result.ExitCode != 0 {
