@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadTokenFile(t *testing.T) {
@@ -46,5 +50,51 @@ func TestRunRejectsPublicPlainHTTP(t *testing.T) {
 	t.Setenv("WPSMCP_BEHIND_PROXY", "")
 	if err := run(); !errors.Is(err, errPublicHTTP) {
 		t.Fatalf("run() = %v, want public HTTP rejection", err)
+	}
+}
+
+// TestServeReportsRequestsCutOffAtShutdown checks that stopping the server is
+// a clean exit only when every open request could finish.
+func TestServeReportsRequestsCutOffAtShutdown(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		drain   time.Duration
+		wantErr error
+	}{
+		{"request finishes in time", time.Minute, nil},
+		{"request outlasts the wait", 20 * time.Millisecond, context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			started, finish := make(chan struct{}), make(chan struct{})
+			server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				close(started)
+				<-finish
+			})}
+			ctx, terminate := context.WithCancel(context.Background())
+			defer terminate()
+			served := make(chan error, 1)
+			go func() {
+				served <- serve(ctx, server, tc.drain, func() error { return server.Serve(listener) })
+			}()
+			go func() {
+				if resp, err := http.Get("http://" + listener.Addr().String()); err == nil {
+					resp.Body.Close()
+				}
+			}()
+			<-started
+			terminate()
+			if tc.wantErr == nil {
+				close(finish)
+			} else {
+				defer close(finish)
+			}
+			if err := <-served; !errors.Is(err, tc.wantErr) {
+				t.Errorf("serve = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
 }

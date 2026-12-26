@@ -66,26 +66,36 @@ func run() error {
 	server := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	shutdownDone := make(chan struct{})
-	go func() {
-		defer close(shutdownDone)
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
-	}()
 	slog.Info("wpssh MCP listening", "address", addr)
-	if cert != "" {
-		err = server.ListenAndServeTLS(cert, key)
-	} else {
-		err = server.ListenAndServe()
-	}
+	return serve(ctx, server, 15*time.Second, func() error {
+		if cert != "" {
+			return server.ListenAndServeTLS(cert, key)
+		}
+		return server.ListenAndServe()
+	})
+}
+
+// serve runs listen until it fails or ctx ends, and then gives open requests
+// up to drain to finish. It returns an error when they did not.
+func serve(ctx context.Context, server *http.Server, drain time.Duration, listen func() error) error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	shutdown := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain)
+		defer cancel()
+		shutdown <- server.Shutdown(shutdownCtx)
+	}()
+	err := listen()
 	if errors.Is(err, http.ErrServerClosed) {
-		<-shutdownDone
+		if err := <-shutdown; err != nil {
+			return fmt.Errorf("shut down with requests still open: %w", err)
+		}
 		return nil
 	}
 	stop()
-	<-shutdownDone
+	<-shutdown
 	return fmt.Errorf("serve MCP: %w", err)
 }
 
