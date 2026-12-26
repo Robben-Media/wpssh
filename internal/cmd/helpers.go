@@ -36,6 +36,12 @@ func execPassthrough(g *Globals, cmd *wpcli.Command) error {
 // execBoolCheck runs one of the wp-cli checks in checkWords and prints its
 // answer as a sentence.
 func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) error {
+	return runCheck(g, wpcli.New(group, subCmd).Arg(target), subCmd, label+" "+target)
+}
+
+// runCheck runs cmd, a wp-cli check that answers with its exit status, and
+// prints the answer about subject. A dry run gets no answer and prints none.
+func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, subject string) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
 		return err
@@ -47,18 +53,17 @@ func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) e
 		return err
 	}
 
-	cmd := wpcli.New(group, subCmd).Arg(target)
 	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
+	if err != nil || g.DryRun {
 		return err
 	}
 
-	words := checkWords[subCmd]
+	words := checkWords[check]
+	answer := words.yes
 	if result.ExitCode != 0 {
-		fmt.Fprintf(rc.Stdout, "%s %s %s.\n", label, target, words.no)
-	} else {
-		fmt.Fprintf(rc.Stdout, "%s %s %s.\n", label, target, words.yes)
+		answer = words.no
 	}
+	fmt.Fprintf(rc.Stdout, "%s %s.\n", subject, answer)
 	return nil
 }
 

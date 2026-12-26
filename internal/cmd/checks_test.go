@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,20 @@ func TestChecksAnswerInASentence(t *testing.T) {
 				if out, _, err := runCLI(t, tc.on()...); err != nil || out != want+"\n" {
 					t.Errorf("exit %d: %q, %v; want %q", answer, out, err, want)
 				}
+			}
+		})
+	}
+}
+
+// TestDryRunChecksGiveNoAnswer checks that a preview, which asks the site
+// nothing, shows the command and claims no answer.
+func TestDryRunChecksGiveNoAnswer(t *testing.T) {
+	for _, tc := range checkCases {
+		t.Run(tc.name(), func(t *testing.T) {
+			fakeSite(t, "standard")
+			out, preview, err := runCLI(t, tc.on("--dry-run")...)
+			if err != nil || out != "" || !strings.Contains(preview, "[dry-run]") {
+				t.Errorf("stdout = %q, stderr = %q, %v; want only a preview", out, preview, err)
 			}
 		})
 	}

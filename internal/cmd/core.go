@@ -175,26 +175,5 @@ func (c *CoreVerifyChecksumsCmd) Run(g *Globals) error {
 }
 
 func (c *CoreIsInstalledCmd) Run(g *Globals) error {
-	rc, err := NewRunContext(g)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
-	site, err := rc.ResolveSite()
-	if err != nil {
-		return err
-	}
-
-	cmd := wpcli.New("core", "is-installed")
-	result, err := rc.ExecWP(context.Background(), site, cmd)
-	if err != nil {
-		return err
-	}
-	if result.ExitCode != 0 {
-		fmt.Fprintln(rc.Stdout, "WordPress is not installed.")
-		return nil
-	}
-	fmt.Fprintln(rc.Stdout, "WordPress is installed.")
-	return nil
+	return runCheck(g, wpcli.New("core", "is-installed"), "is-installed", "WordPress")
 }
