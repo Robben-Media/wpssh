@@ -314,11 +314,21 @@ func dial(ctx context.Context, cfg ClientConfig, verifyHostKeys bool) (*ssh.Clie
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
 
+	// NewClientConn takes no context and ignores sshCfg.Timeout, so bound the
+	// handshake through the connection itself.
+	if cfg.ConnectTimeout > 0 {
+		_ = conn.SetDeadline(time.Now().Add(cfg.ConnectTimeout))
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, sshCfg)
+	if !stop() {
+		err = ctx.Err()
+	}
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("ssh handshake %s: %w", addr, err)
 	}
+	_ = conn.SetDeadline(time.Time{})
 
 	return ssh.NewClient(sshConn, chans, reqs), nil
 }

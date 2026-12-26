@@ -51,7 +51,8 @@ func serveAgent(t *testing.T, key ed25519.PrivateKey) {
 }
 
 // TestDialLogsInWithAnAgentKey checks that a host with no usable identity file
-// accepts a login signed by the running agent.
+// accepts a login signed by the running agent, and that the connection then
+// outlives the connect timeout.
 func TestDialLogsInWithAnAgentKey(t *testing.T) {
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -96,11 +97,64 @@ func TestDialLogsInWithAnAgentKey(t *testing.T) {
 	}()
 	serveAgent(t, agentKey)
 
+	const connectTimeout = time.Second
 	client, err := dial(context.Background(), ClientConfig{
-		Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "u", ConnectTimeout: 10 * time.Second,
+		Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "u", ConnectTimeout: connectTimeout,
 	}, false)
 	if err != nil {
 		t.Fatalf("login with the agent's key: %v", err)
 	}
-	client.Close()
+	defer client.Close()
+
+	time.Sleep(connectTimeout + 50*time.Millisecond)
+	if _, _, err := client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+		t.Errorf("the connect timeout ended a connection that was already up: %v", err)
+	}
+}
+
+// TestDialGivesUpOnASilentServer checks that a server that accepts the
+// connection and then says nothing holds dial no longer than the caller's
+// deadline, or the connect timeout when the caller set no deadline.
+func TestDialGivesUpOnASilentServer(t *testing.T) {
+	const limit = 100 * time.Millisecond
+	for _, tc := range []struct {
+		name           string
+		ctxTimeout     time.Duration
+		connectTimeout time.Duration
+		want           error
+	}{
+		{"caller deadline", limit, time.Minute, context.DeadlineExceeded},
+		{"connect timeout", time.Minute, limit, os.ErrDeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close() // Never accepted: the kernel completes the TCP connection.
+			_, key, err := ed25519.GenerateKey(rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			serveAgent(t, key)
+			ctx, cancel := context.WithTimeout(context.Background(), tc.ctxTimeout)
+			defer cancel()
+
+			done := make(chan error, 1)
+			go func() {
+				_, err := dial(ctx, ClientConfig{
+					Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port, User: "u", ConnectTimeout: tc.connectTimeout,
+				}, false)
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, tc.want) {
+					t.Errorf("dial = %v, want %v", err, tc.want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("dial still waits for the server, long after its limit of %s", limit)
+			}
+		})
+	}
 }
