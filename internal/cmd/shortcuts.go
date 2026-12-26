@@ -152,10 +152,16 @@ func (c *UpdateAllCmd) Run(g *Globals) error {
 	if g.DryRun {
 		return err
 	}
+	var cleared []cacheStep
 	if err == nil && result.ExitCode == 0 {
-		_, err = cacheSteps(extractJSON(result.Stdout))
+		cleared, err = cacheSteps(extractJSON(result.Stdout))
 	}
 	done("cache", result, err)
+	for _, step := range cleared {
+		if step.Status == "skipped" {
+			fmt.Fprintf(progress, "  SKIPPED: %s\n", step.Step)
+		}
+	}
 
 	if g.JSON {
 		status := "ok"

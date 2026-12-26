@@ -382,6 +382,29 @@ func TestFailedPluginCheckIsAFailedCacheStep(t *testing.T) {
 	}
 }
 
+// TestUpdateAllNamesSkippedCacheSteps checks that update-all says which cache
+// steps the site did not need, next to its progress.
+func TestUpdateAllNamesSkippedCacheSteps(t *testing.T) {
+	for _, format := range []string{"--plain", "--json"} {
+		for active, want := range map[string]string{
+			"litespeed-cache": "  SKIPPED: wp_rocket_clean\n",
+			"wp-rocket":       "  SKIPPED: litespeed_purge\n",
+			"*":               "",
+		} {
+			t.Run(format+" with "+active, func(t *testing.T) {
+				shellSite(t, `STUB=case "$*" in "plugin is-active "`+active+`) ;; "plugin is-active "*) exit 1;; esac`)
+				progress, stderr, err := runCLI(t, "-s", "site", format, "--yes", "update-all")
+				if format == "--json" {
+					progress = stderr
+				}
+				if err != nil || strings.Count(progress, "SKIPPED") != strings.Count(want, "SKIPPED") || !strings.Contains(progress, want) {
+					t.Errorf("progress %q, %v; want it to name %q", progress, err, want)
+				}
+			})
+		}
+	}
+}
+
 // TestCacheReportWithoutSuccessIsAnError checks that both cache commands succeed
 // only on a report that says so for each step and as a whole.
 func TestCacheReportWithoutSuccessIsAnError(t *testing.T) {
