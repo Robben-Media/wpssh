@@ -33,6 +33,17 @@ list() {
     fi
 }
 
+# measure prints the last line of what a command measured, or unknown when it
+# failed, because it may then have printed only part of a value.
+measure() {
+    local out
+    if out=$("$@" 2>/dev/null) && [ -n "$out" ]; then
+        echo "${out##*$'\n'}"
+    else
+        echo unknown
+    fi
+}
+
 # Core version
 core_version=$(wp core version 2>/dev/null || echo "unknown")
 
@@ -48,9 +59,7 @@ theme_count=$(count wp theme list --format=count)
 active_theme=$(wp theme list --status=active --field=name 2>/dev/null || echo "unknown")
 
 # Database
-# The status of a pipe is that of its last command, so look at the result.
-db_size=$(wp db size --size_format=mb 2>/dev/null | tail -1)
-db_size=${db_size:-unknown}
+db_size=$(measure wp db size --size_format=mb)
 table_count=$(count wp db tables --format=count)
 db_prefix=$(wp db prefix 2>/dev/null || echo "unknown")
 
@@ -70,8 +79,7 @@ home_url=$(wp option get home 2>/dev/null || echo "unknown")
 php_version=$(wp eval "echo phpversion();" 2>/dev/null || echo "unknown")
 
 # Disk usage (WordPress directory)
-disk_usage=$(du -sh . 2>/dev/null | cut -f1)
-disk_usage=${disk_usage:-unknown}
+disk_usage=$(measure du -sh . | cut -f1)
 
 cat <<ENDJSON
 {

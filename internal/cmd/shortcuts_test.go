@@ -477,24 +477,28 @@ func TestHealthSaysUnknownForAFailedCount(t *testing.T) {
 // TestHealthSaysUnknownForAFailedSize checks the two values that the health
 // script measures through a pipe.
 func TestHealthSaysUnknownForAFailedSize(t *testing.T) {
-	login, _ := shellSite(t, `STUB=case "$*" in "db size"*) exit 1;; esac`)
-	// A du that fails without output, found first through the login's PATH.
-	bin := filepath.Join(login, "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "du"), []byte("#!/bin/bash\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	out, _, err := runCLI(t, "-s", "site", "--json", "health")
-	var got map[string]any
-	if err != nil || json.Unmarshal([]byte(out), &got) != nil {
-		t.Fatalf("health = %q, %v; want JSON", out, err)
-	}
-	for _, key := range []string{"db_size", "disk_usage"} {
-		if got[key] != "unknown" {
-			t.Errorf("%s = %q, want unknown", key, got[key])
-		}
+	for name, printed := range map[string]string{"nothing printed": "", "part of a value printed": "echo 12; "} {
+		t.Run(name, func(t *testing.T) {
+			login, _ := shellSite(t, `STUB=case "$*" in "db size"*) `+printed+`exit 1;; esac`)
+			// A du that fails, found first through the login's PATH.
+			bin := filepath.Join(login, "bin")
+			if err := os.MkdirAll(bin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bin, "du"), []byte("#!/bin/bash\n"+printed+"exit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := runCLI(t, "-s", "site", "--json", "health")
+			var got map[string]any
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+				t.Fatalf("health = %q, %v; want JSON", out, err)
+			}
+			for _, key := range []string{"db_size", "disk_usage"} {
+				if got[key] != "unknown" {
+					t.Errorf("%s = %q, want unknown", key, got[key])
+				}
+			}
+		})
 	}
 }
 
