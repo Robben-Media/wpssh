@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -105,6 +106,31 @@ func TestChecksReportFailuresAsErrors(t *testing.T) {
 			sshSiteAnswering(t, "standard", func(string) remoteAnswer { return remoteAnswer{stderr: tc.stderr, status: 1} })
 			if out, _, err := runCLI(t, tc.check.on()...); err != nil || out != tc.check.no+"\n" {
 				t.Errorf("%q, %v; want %q", out, err, tc.check.no)
+			}
+		})
+	}
+}
+
+// TestChecksAnswerInJSON checks the JSON form of both answers.
+func TestChecksAnswerInJSON(t *testing.T) {
+	for _, tc := range checkCases {
+		t.Run(tc.name(), func(t *testing.T) {
+			var status uint32
+			sshSiteReplying(t, "standard", func(string) (string, uint32) { return "", status })
+			for answer, want := range map[uint32]bool{0: true, 1: false} {
+				status = answer
+				out, _, err := runCLI(t, tc.on("--json")...)
+				var got struct {
+					Check, Target string
+					Result        *bool
+				}
+				if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+					t.Fatalf("exit %d: %q, %v; want JSON", answer, out, err)
+				}
+				target := strings.Join(tc.argv[2:], "")
+				if got.Check != tc.name() || got.Target != target || got.Result == nil || *got.Result != want {
+					t.Errorf("exit %d: %s, want %s %q %v", answer, out, tc.name(), target, want)
+				}
 			}
 		})
 	}

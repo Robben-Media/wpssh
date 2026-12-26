@@ -175,5 +175,5 @@ func (c *CoreVerifyChecksumsCmd) Run(g *Globals) error {
 }
 
 func (c *CoreIsInstalledCmd) Run(g *Globals) error {
-	return runCheck(g, wpcli.New("core", "is-installed"), "is-installed", "WordPress")
+	return runCheck(g, wpcli.New("core", "is-installed"), "is-installed", "", "WordPress")
 }

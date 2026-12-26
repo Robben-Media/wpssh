@@ -39,13 +39,16 @@ func execPassthrough(g *Globals, cmd *wpcli.Command) error {
 // execBoolCheck runs one of the wp-cli checks in checkWords and prints its
 // answer as a sentence.
 func execBoolCheck(g *Globals, group, subCmd wpcli.Word, target, label string) error {
-	return runCheck(g, wpcli.New(group, subCmd).Arg(target), subCmd, label+" "+target)
+	return runCheck(g, wpcli.New(group, subCmd).Arg(target), subCmd, target, label+" "+target)
 }
 
 // runCheck runs cmd, a wp-cli check that answers with its exit status, and
 // prints the answer about subject. A dry run gets no answer and prints none,
 // and a command that could not answer is an error.
-func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, subject string) error {
+//
+// target is what the check is about, or empty for the site itself, and is in
+// the JSON form of the answer.
+func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, target, subject string) error {
 	rc, err := NewRunContext(g)
 	if err != nil {
 		return err
@@ -70,8 +73,18 @@ func runCheck(g *Globals, cmd *wpcli.Command, check wpcli.Word, subject string) 
 		}
 		answer = words.no
 	}
+	if g.JSON {
+		return rc.Formatter.Format(checkAnswer{Check: cmd.Name(), Target: target, Result: result.ExitCode == 0})
+	}
 	fmt.Fprintf(rc.Stdout, "%s %s.\n", subject, answer)
 	return nil
+}
+
+// checkAnswer is the JSON form of a check's answer.
+type checkAnswer struct {
+	Check  string `json:"check"`
+	Target string `json:"target,omitempty"`
+	Result bool   `json:"result"`
 }
 
 // errorLine matches what wp-cli, or a shell whose cd failed, writes to stderr
