@@ -2,7 +2,7 @@ SHELL := /bin/bash
 
 .DEFAULT_GOAL := build
 
-.PHONY: build build-cli wpgo help fmt fmt-check lint test test-integration test-all ci tools install install-cli clean
+.PHONY: build build-cli wpgo help fmt fmt-check lint test test-integration test-all ci tools fmt-tools lint-tools install install-cli clean
 
 BIN_DIR := $(CURDIR)/bin
 BIN := $(BIN_DIR)/wpssh-mcp
@@ -46,24 +46,30 @@ wpgo: build-cli
 help: build-cli
 	@$(CLI_BIN) --help
 
-tools:
+tools: fmt-tools lint-tools
+
+$(TOOLS_DIR):
 	@mkdir -p $(TOOLS_DIR)
+
+fmt-tools: | $(TOOLS_DIR)
 	@GOBIN=$(TOOLS_DIR) go install mvdan.cc/gofumpt@v0.9.2
 	@GOBIN=$(TOOLS_DIR) go install golang.org/x/tools/cmd/goimports@v0.41.0
+
+lint-tools: | $(TOOLS_DIR)
 	@GOBIN=$(TOOLS_DIR) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.9.0
 
-fmt: tools
+fmt: fmt-tools
 	@$(GOIMPORTS) -local github.com/builtbyrobben/wpssh -w .
 	@$(GOFUMPT) -w .
 
-fmt-check: tools
+fmt-check: fmt-tools
 	@UNFMT=$$($(GOIMPORTS) -local github.com/builtbyrobben/wpssh -l .); \
 	 UNFMT="$$UNFMT$$($(GOFUMPT) -l .)"; \
 	 if [ -n "$$UNFMT" ]; then \
 	   echo "Files need formatting:"; echo "$$UNFMT"; exit 1; \
 	 fi
 
-lint: tools
+lint: lint-tools
 	@$(GOLANGCI_LINT) run
 
 test:
