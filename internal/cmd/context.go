@@ -230,7 +230,21 @@ func cacheTTL(ttls config.CacheTTLConfig, category string) time.Duration {
 }
 
 // CacheInvalidate invalidates cache entries for a site. Handles nil cache.
+// With --no-cache it still does so, because a later command without that flag
+// would answer from an outdated entry.
 func (rc *RunContext) CacheInvalidate(siteAlias string, categories []string) {
+	if path := config.DefaultPaths().CacheDB(); rc.Globals.NoCache && !rc.Globals.DryRun && rc.Cache == nil && fileExists(path) {
+		c, err := cache.New(path)
+		if err != nil {
+			fmt.Fprintf(rc.Stderr, "warning: stored results of %s may be outdated: %v\n", siteAlias, err)
+			return
+		}
+		defer c.Close()
+		if err := c.Invalidate(siteAlias, categories); err != nil {
+			fmt.Fprintf(rc.Stderr, "warning: stored results of %s may be outdated: %v\n", siteAlias, err)
+		}
+		return
+	}
 	if rc.Cache == nil {
 		return
 	}

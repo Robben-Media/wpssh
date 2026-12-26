@@ -248,3 +248,30 @@ func TestDBQueryDropsStoredResults(t *testing.T) {
 		})
 	}
 }
+
+// TestChangeWithoutCacheDropsStoredResults checks that a change made with
+// --no-cache leaves no outdated list for the next command, that a preview of
+// one drops nothing, and that --no-cache creates no cache of its own.
+func TestChangeWithoutCacheDropsStoredResults(t *testing.T) {
+	execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "[]", 0 })
+	run := func(wantExecs int, argv ...string) {
+		t.Helper()
+		before := len(execs())
+		if _, _, err := runCLI(t, append([]string{"-s", "site"}, argv...)...); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(execs()) - before; got != wantExecs {
+			t.Errorf("%v asked the site %d times, want %d", argv, got, wantExecs)
+		}
+	}
+	run(1, "--no-cache", "plugin", "activate", "demo")
+	if db := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "wpgo", "cache.db"); fileExists(db) {
+		t.Errorf("--no-cache created %s", db)
+	}
+	run(1, "plugin", "list")
+	run(0, "plugin", "list")
+	run(0, "--no-cache", "--dry-run", "plugin", "activate", "demo")
+	run(0, "plugin", "list")
+	run(1, "--no-cache", "plugin", "activate", "demo")
+	run(1, "plugin", "list")
+}
