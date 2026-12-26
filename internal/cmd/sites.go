@@ -1,15 +1,19 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/builtbyrobben/wpssh/internal/adapter"
 	"github.com/builtbyrobben/wpssh/internal/config"
 	"github.com/builtbyrobben/wpssh/internal/outfmt"
 	"github.com/builtbyrobben/wpssh/internal/registry"
+	internalssh "github.com/builtbyrobben/wpssh/internal/ssh"
 )
 
 type SitesCmd struct {
@@ -258,27 +262,91 @@ func (c *SitesTestCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
-	// SSH connectivity testing requires the SSH client (Phase 1).
-	// For now, verify the site exists in the registry.
-	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: true})
+	if c.All == (c.Alias != "") {
+		return fmt.Errorf("provide either a site alias or --all")
+	}
+
+	paths := config.DefaultPaths()
+	cfg, err := config.Load(paths.ConfigFile())
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	reg, err := buildRegistry(registry.RegistryOptions{OnlyAlias: c.Alias, SkipDNS: globals.DryRun})
 	if err != nil {
 		return err
 	}
-
-	if c.All {
-		fmt.Fprintf(stdout, "Found %d sites in registry. SSH testing not yet implemented.\n", reg.Len())
+	sites := reg.List()
+	if !c.All {
+		site, err := reg.Get(c.Alias)
+		if err != nil {
+			return err
+		}
+		sites = []*registry.Site{site}
+	}
+	if globals.DryRun {
+		for _, site := range sites {
+			fmt.Fprintf(os.Stderr, "[dry-run] would log in to %s: %s@%s:%d\n", site.Alias, site.User, site.Hostname, site.Port)
+		}
 		return nil
 	}
 
-	if c.Alias == "" {
-		return fmt.Errorf("provide a site alias or use --all")
+	limits := adapter.HostConfigs(cfg, sites)
+	if c.All {
+		for host, limit := range limits {
+			limit.Delay = max(limit.Delay, testAllDelay)
+			limits[host] = limit
+		}
 	}
+	limiter := internalssh.NewRateLimiter(limits)
 
-	site, err := reg.Get(c.Alias)
+	results := make([]siteTest, 0, len(sites))
+	failed := 0
+	for _, site := range sites {
+		if c.All {
+			fmt.Fprintf(os.Stderr, "Testing %s...\n", site.Alias)
+		}
+		result := siteTest{Site: site.Alias, Hostname: site.Hostname, Status: "ok"}
+		if err := testLogin(limiter, site); err != nil {
+			result.Status, result.Error = "failed", err.Error()
+			failed++
+		}
+		results = append(results, result)
+	}
+	if err := outfmt.NewWithWriter(globals.JSON, globals.Plain, globals.Fields, stdout).Format(results); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("SSH login failed for %d of %d sites", failed, len(sites))
+	}
+	return nil
+}
+
+// testAllDelay is the least time between two logins to one host in
+// sites test --all, which logs in once for each site there. Quick repeated
+// logins can get the caller blocked by the host.
+var testAllDelay = 3 * time.Second
+
+// siteTest is the outcome of one login.
+type siteTest struct {
+	Site     string `json:"site"`
+	Hostname string `json:"hostname"`
+	Status   string `json:"status"`
+	Error    string `json:"error"`
+}
+
+// testLogin logs in to site on a new connection, runs a command that does
+// nothing and closes the connection.
+func testLogin(limiter *internalssh.RateLimiter, site *registry.Site) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	client := internalssh.NewSSHClient(internalssh.NewPool(limiter, time.Minute))
+	defer client.Close()
+	result, err := adapter.ForSite(site).Exec(ctx, client, site, "true")
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Site %s found: %s@%s:%d (SSH testing not yet implemented)\n",
-		site.Alias, site.User, site.Hostname, site.Port)
+	if result.ExitCode != 0 {
+		return fmt.Errorf("logged in, but running a command failed with status %d", result.ExitCode)
+	}
 	return nil
 }

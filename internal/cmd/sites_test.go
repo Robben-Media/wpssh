@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -66,7 +67,7 @@ func TestSitesCommandsRefuseIgnoredSelectors(t *testing.T) {
 		"groups": {"sites", "groups"},
 		"add":    {"sites", "add", "site", "--wp-path=~/other"},
 		"remove": {"sites", "remove", "site"},
-		"test":   {"sites", "test", "site"},
+		"test":   {"--dry-run", "sites", "test", "site"},
 	}
 	refused := map[string][]string{
 		"list with sites":       {"--sites=site", "sites", "list"},
@@ -479,5 +480,52 @@ func TestSitesListWithoutAMatchIsAnEmptyList(t *testing.T) {
 	fakeSite(t, "standard")
 	if out, _, err := runCLI(t, "--json", "sites", "list", "--group=none"); err != nil || out != "[]\n" {
 		t.Errorf("sites list = %q, %v; want []", out, err)
+	}
+}
+
+// TestSitesTestLogsIn checks that sites test logs in to the site, and fails
+// when the login or the command on the site does.
+func TestSitesTestLogsIn(t *testing.T) {
+	delay := testAllDelay
+	testAllDelay = 0
+	t.Cleanup(func() { testAllDelay = delay })
+
+	var status atomic.Uint32
+	execs := sshSiteReplying(t, "standard", func(string) (string, uint32) { return "", status.Load() })
+	file := filepath.Join(os.Getenv("HOME"), ".ssh", "config")
+	entries, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing listens on port 1.
+	entries = append(entries, "Host offline\n  HostName 127.0.0.1\n  Port 1\n  User u\n"...)
+	if err := os.WriteFile(file, entries, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, _, err := runCLI(t, "--json", "sites", "test", "site"); err != nil || !strings.Contains(out, `"status": "ok"`) {
+		t.Errorf("site: %q, %v; want ok", out, err)
+	}
+	if got := len(execs()); got != 1 {
+		t.Errorf("the server ran %d commands, want 1", got)
+	}
+	if out, _, err := runCLI(t, "--json", "sites", "test", "offline"); err == nil || !strings.Contains(out, `"status": "failed"`) {
+		t.Errorf("offline: %q, %v; want a failure", out, err)
+	}
+	out, _, err := runCLI(t, "--plain", "sites", "test", "--all")
+	if err == nil || !strings.Contains(out, "site\t127.0.0.1\tok") || !strings.Contains(out, "offline\t127.0.0.1\tfailed") {
+		t.Errorf("--all: %q, %v; want both outcomes and an error", out, err)
+	}
+	if _, _, err := runCLI(t, "sites", "test", "site", "--all"); err == nil {
+		t.Error("an alias with --all was accepted")
+	}
+
+	status.Store(1)
+	if out, _, err := runCLI(t, "--json", "sites", "test", "site"); err == nil || !strings.Contains(out, `"status": "failed"`) {
+		t.Errorf("failing command: %q, %v; want a failure", out, err)
+	}
+	before := len(execs())
+	if _, preview, err := runCLI(t, "--dry-run", "sites", "test", "--all"); err != nil || !strings.Contains(preview, "offline") || len(execs()) != before {
+		t.Errorf("dry run: %q, %v; want a list and no login", preview, err)
 	}
 }

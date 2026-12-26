@@ -67,7 +67,7 @@ func TestRegistryDNS(t *testing.T) {
 		wantDNS bool
 	}{
 		{"show", (&SitesShowCmd{Alias: "site"}).Run, Globals{}, false},
-		{"test", (&SitesTestCmd{All: true}).Run, Globals{}, false},
+		{"test", (&SitesTestCmd{All: true}).Run, Globals{DryRun: true}, false},
 		{"table", (&SitesListCmd{}).Run, Globals{}, false},
 		{"json", (&SitesListCmd{}).Run, Globals{JSON: true}, true},
 		{"group", (&SitesListCmd{}).Run, Globals{Group: "prime-vps"}, true},
