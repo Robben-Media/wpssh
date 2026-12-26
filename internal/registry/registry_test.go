@@ -2,6 +2,7 @@ package registry
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,7 +159,7 @@ func TestSaveLoadMetadata(t *testing.T) {
 		},
 	}
 
-	if err := SaveMetadata(original, path); err != nil {
+	if err := SaveMetadata(MetadataFile{path, original}); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
 	}
 
@@ -184,14 +185,13 @@ func TestSaveMetadata_AtomicWrite(t *testing.T) {
 	path := filepath.Join(tmpDir, "sites.json")
 
 	meta := &Metadata{Sites: map[string]SiteOverlay{"a": {WPPath: "~/test"}}}
-	if err := SaveMetadata(meta, path); err != nil {
+	if err := SaveMetadata(MetadataFile{path, meta}); err != nil {
 		t.Fatalf("SaveMetadata: %v", err)
 	}
 
-	// Ensure no .tmp file remains.
-	tmpPath := path + ".tmp"
-	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
-		t.Error("temporary file should not exist after save")
+	// Ensure no temporary file remains.
+	if entries, err := os.ReadDir(tmpDir); err != nil || len(entries) != 1 {
+		t.Errorf("files after save = %v, %v; want only sites.json", entries, err)
 	}
 
 	// Ensure actual file has correct content.
@@ -666,4 +666,81 @@ func findEntry(entries []SSHEntry, alias string) *SSHEntry {
 		}
 	}
 	return nil
+}
+
+// TestSaveMetadataPutsFilesBack checks the case that staging cannot foresee:
+// the last rename fails after the files before it were replaced.
+func TestSaveMetadataPutsFilesBack(t *testing.T) {
+	const old = `{"sites":{"site":{"wp_path":"~/staging"}}}`
+	content := &Metadata{Sites: map[string]SiteOverlay{"site": {WPPath: "~/live"}}}
+	names := func(t *testing.T, dir string) string {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := make([]string, 0, len(entries))
+		for _, e := range entries {
+			all = append(all, e.Name())
+		}
+		return strings.Join(all, " ")
+	}
+	setup := func(t *testing.T, failRestore bool) (first, missing, last string, err error) {
+		t.Helper()
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, missing, last = filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "c")
+		for _, path := range []string{first, last} {
+			if err := os.WriteFile(path, []byte(old), 0o640); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { rename = os.Rename })
+		rename = func(from, to string) error {
+			if to == last || failRestore && strings.HasSuffix(from, ".old") {
+				return errors.New("disk trouble")
+			}
+			return os.Rename(from, to)
+		}
+		err = SaveMetadata(MetadataFile{first, content}, MetadataFile{missing, content}, MetadataFile{last, content})
+		return first, missing, last, err
+	}
+
+	t.Run("restored", func(t *testing.T) {
+		first, _, last, err := setup(t, false)
+		if err == nil || !strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), last) {
+			t.Errorf("err = %v, want it to say that nothing changed and name %s", err, last)
+		}
+		for _, path := range []string{first, last} {
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != old {
+				t.Errorf("%s = %s, %v; want its old content", path, got, err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o640 {
+				t.Errorf("%s: mode %v, %v; want 0640", path, info.Mode(), err)
+			}
+		}
+		if got := names(t, filepath.Dir(first)); got != "a c" {
+			t.Errorf("files = %s, want only the two from before", got)
+		}
+	})
+
+	t.Run("not restored", func(t *testing.T) {
+		first, _, last, err := setup(t, true)
+		if err == nil || strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), first+" was changed") {
+			t.Fatalf("err = %v, want it to say that %s was changed", err, first)
+		}
+		backups, _ := filepath.Glob(first + ".*.old")
+		if len(backups) != 1 || !strings.Contains(err.Error(), backups[0]) {
+			t.Fatalf("backups = %v, want one that the error names: %v", backups, err)
+		}
+		if got, readErr := os.ReadFile(backups[0]); readErr != nil || string(got) != old {
+			t.Errorf("backup = %s, %v; want the old content", got, readErr)
+		}
+		if got, readErr := os.ReadFile(last); readErr != nil || string(got) != old {
+			t.Errorf("%s = %s, %v; want its old content", last, got, readErr)
+		}
+	})
 }

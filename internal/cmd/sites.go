@@ -199,6 +199,7 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 
 	// Save to the first file, and to another one that also knows the site, so
 	// that the files do not come to disagree.
+	var changed []registry.MetadataFile
 	for i, path := range paths.SitesFiles() {
 		meta, err := registry.LoadMetadata(path)
 		if err != nil {
@@ -218,18 +219,15 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 			overlay.Groups = append(overlay.Groups, c.AddGroup)
 		}
 		meta.Sites[c.Alias] = overlay
-
-		if globals.DryRun {
-			continue
-		}
-		if err := registry.SaveMetadata(meta, path); err != nil {
-			return err
-		}
+		changed = append(changed, registry.MetadataFile{Path: path, Metadata: meta})
 	}
 
 	if globals.DryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] would update metadata for %s\n", c.Alias)
 		return nil
+	}
+	if err := registry.SaveMetadata(changed...); err != nil {
+		return err
 	}
 	fmt.Printf("Updated metadata for %s\n", c.Alias)
 	return nil
@@ -243,7 +241,7 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
-	found := false
+	var changed []registry.MetadataFile
 	for _, path := range config.DefaultPaths().SitesFiles() {
 		meta, err := registry.LoadMetadata(path)
 		if err != nil {
@@ -252,23 +250,20 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 		if _, ok := meta.Sites[c.Alias]; !ok {
 			continue
 		}
-		found = true
-		if globals.DryRun {
-			continue
-		}
 		delete(meta.Sites, c.Alias)
-		if err := registry.SaveMetadata(meta, path); err != nil {
-			return err
-		}
+		changed = append(changed, registry.MetadataFile{Path: path, Metadata: meta})
 	}
 
-	if !found {
+	if len(changed) == 0 {
 		fmt.Printf("No metadata overlay found for %s\n", c.Alias)
 		return nil
 	}
 	if globals.DryRun {
 		fmt.Fprintf(os.Stderr, "[dry-run] would remove metadata for %s\n", c.Alias)
 		return nil
+	}
+	if err := registry.SaveMetadata(changed...); err != nil {
+		return err
 	}
 	fmt.Printf("Removed metadata for %s\n", c.Alias)
 	return nil

@@ -2,6 +2,7 @@ package registry
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -130,24 +131,119 @@ func savedOverlay(alias string, paths []string, metas []*Metadata) (SiteOverlay,
 	return merged, nil
 }
 
-// SaveMetadata writes sites.json to the given path using atomic write
-// (write to temp file, then rename).
-func SaveMetadata(m *Metadata, path string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+// MetadataFile is a metadata file's path and the content to save there.
+type MetadataFile struct {
+	Path     string
+	Metadata *Metadata
+}
+
+// rename is os.Rename, replaced in tests to fail after every file was staged.
+var rename = os.Rename
+
+// SaveMetadata saves all of files or none. It writes every new content and a
+// copy of every old one next to its file first, which also proves that each
+// directory can be written, and only then renames the new ones into place. If
+// a rename fails, it puts the files before it back. The error says what state
+// the files are in.
+func SaveMetadata(files ...MetadataFile) error {
+	staged := make([]stagedFile, 0, len(files))
+	defer func() {
+		for _, s := range staged {
+			_ = os.Remove(s.next)
+			if !s.keepBackup {
+				_ = os.Remove(s.backup)
+			}
+		}
+	}()
+	for _, f := range files {
+		s := stagedFile{path: f.Path}
+		err := s.stage(f.Metadata)
+		staged = append(staged, s)
+		if err != nil {
+			return fmt.Errorf("nothing was changed, because %s cannot be saved: %w", f.Path, err)
+		}
 	}
 
+	for i := range staged {
+		err := rename(staged[i].next, staged[i].path)
+		if err == nil {
+			continue
+		}
+		err = fmt.Errorf("%s cannot be saved: %w", staged[i].path, err)
+		var left []error
+		for j := range staged[:i] {
+			if restoreErr := staged[j].restore(); restoreErr != nil {
+				left = append(left, restoreErr)
+			}
+		}
+		if len(left) > 0 {
+			return errors.Join(append([]error{err}, left...)...)
+		}
+		return fmt.Errorf("nothing was changed, because %w", err)
+	}
+	return nil
+}
+
+// stagedFile is a file about to be replaced. next holds the new content.
+// backup holds the old one, and is empty when there is no file yet.
+type stagedFile struct {
+	path, next, backup string
+	keepBackup         bool
+}
+
+func (s *stagedFile) stage(m *Metadata) error {
+	// Replace the file a link points to, not the link.
+	if target, err := filepath.EvalSymlinks(s.path); err == nil {
+		s.path = target
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-
-	// Atomic write: temp file + rename.
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if s.next, err = writeBeside(s.path, ".new", append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+
+	info, err := os.Stat(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	s.backup, err = writeBeside(s.path, ".old", old, info.Mode().Perm())
+	return err
+}
+
+// restore puts the old state back after next was renamed into place.
+func (s *stagedFile) restore() error {
+	if s.backup == "" {
+		if err := os.Remove(s.path); err != nil {
+			return fmt.Errorf("%s is new and could not be removed again: %w", s.path, err)
+		}
+		return nil
+	}
+	if err := rename(s.backup, s.path); err != nil {
+		s.keepBackup = true
+		return fmt.Errorf("%s was changed and could not be put back, its old content is in %s: %w", s.path, s.backup, err)
+	}
+	return nil
+}
+
+// writeBeside writes data to a new file next to path and returns its name,
+// also when writing failed after the file was created.
+func writeBeside(path, suffix string, data []byte, mode os.FileMode) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*"+suffix)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	return f.Name(), errors.Join(err, f.Chmod(mode), f.Close())
 }

@@ -212,3 +212,90 @@ func TestSitesRemoveReachesBothFiles(t *testing.T) {
 		t.Errorf("sites show = %q, %v; want no saved settings", out, err)
 	}
 }
+
+// TestSitesCommandsChangeBothFilesOrNone checks that sites add and remove
+// leave both files, and the target of the next command, as they were when one
+// of the two cannot be saved.
+func TestSitesCommandsChangeBothFilesOrNone(t *testing.T) {
+	const placed, group = `{"wp_path":"~/staging","host_type":"wpengine"}`, `{"groups":["clients"]}`
+	commands := map[string][]string{
+		"add":    {"sites", "add", "site", "--wp-path=~/live"},
+		"remove": {"sites", "remove", "site"},
+	}
+	for name, argv := range commands {
+		for locked, where := range []string{"XDG", "~/.config"} {
+			for _, saved := range [][2]string{{placed, group}, {group, placed}, {placed, placed}} {
+				t.Run(name+" with a read-only "+where, func(t *testing.T) {
+					files := twoSitesFiles(t, saved[0], saved[1])
+					state := func() string {
+						var all []string
+						for _, file := range files {
+							b, err := os.ReadFile(file)
+							if err != nil {
+								t.Fatal(err)
+							}
+							entries, err := os.ReadDir(filepath.Dir(file))
+							if err != nil {
+								t.Fatal(err)
+							}
+							all = append(all, string(b))
+							for _, e := range entries {
+								all = append(all, e.Name())
+							}
+						}
+						return strings.Join(all, "\n")
+					}
+					before := state()
+
+					dir := filepath.Dir(files[locked])
+					if err := os.Chmod(dir, 0o500); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+					if f, err := os.Create(filepath.Join(dir, "probe")); err == nil {
+						f.Close()
+						t.Skip("this user can write to a read-only directory")
+					}
+
+					out, _, err := runCLI(t, argv...)
+					if err == nil || out != "" {
+						t.Fatalf("printed %q, %v; want only an error", out, err)
+					}
+					if !strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), files[locked]) {
+						t.Errorf("err = %q, want it to say that nothing changed and name %s", err, files[locked])
+					}
+					if after := state(); after != before {
+						t.Errorf("files are now:\n%s\nwant:\n%s", after, before)
+					}
+					if _, preview, err := runCLI(t, "-s", "site", "--dry-run", "plugin", "list"); err != nil || !strings.Contains(preview, "'staging'") {
+						t.Errorf("next command = %q, %v; want it to run in ~/staging", preview, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestSitesFilesThatAreOneFile checks both commands when the directory under
+// XDG_CONFIG_HOME is a link to the one in ~/.config.
+func TestSitesFilesThatAreOneFile(t *testing.T) {
+	files := twoSitesFiles(t, `{}`, `{"host_type":"wpengine"}`)
+	if err := os.RemoveAll(filepath.Dir(files[0])); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(files[1]), filepath.Dir(files[0])); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, "sites", "add", "site", "--wp-path=~/live"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := runCLI(t, "sites", "show", "site"); err != nil || !strings.Contains(out, "~/live") || !strings.Contains(out, "wpengine") {
+		t.Errorf("sites show = %q, %v; want the new path and the saved host type", out, err)
+	}
+	if _, _, err := runCLI(t, "sites", "remove", "site"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(files[1]); err != nil || strings.Contains(string(b), "wpengine") {
+		t.Errorf("saved after remove: %s, %v", b, err)
+	}
+}
