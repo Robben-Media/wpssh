@@ -222,7 +222,7 @@ func TestUpdateAllPreviewClaimsNothing(t *testing.T) {
 func TestFailedCacheStepIsAnError(t *testing.T) {
 	for name, argv := range map[string][]string{
 		"table":      {"clear-cache"},
-		"json":       {"--json", "clear-cache"},
+		"as JSON":    {"--json", "clear-cache"},
 		"update-all": {"--yes", "update-all"},
 	} {
 		for failing, step := range map[string]string{
@@ -253,7 +253,7 @@ func TestFailedCacheStepIsAnError(t *testing.T) {
 					if strings.Count(out, "OK") != 4 || strings.Count(out, "FAILED") != 1 {
 						t.Errorf("printed %q, want all five steps and one of them failed", out)
 					}
-				case "json":
+				case "as JSON":
 					var report struct{ Status string }
 					if err := json.Unmarshal([]byte(out), &report); err != nil || report.Status != "failed" {
 						t.Errorf("printed %q, %v; want status failed", out, err)
