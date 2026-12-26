@@ -235,7 +235,7 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 
 			aliases := parseCSV(aliasesRaw)
 			cfg.Groups[name] = config.GroupConfig{Aliases: aliases}
-			if !equalStringSlice(existing.Aliases, aliases) {
+			if !ok || !equalStringSlice(existing.Aliases, aliases) {
 				changed = true
 			}
 		}

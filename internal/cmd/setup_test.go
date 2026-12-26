@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -210,5 +211,27 @@ func TestSetupAnswersInJSON(t *testing.T) {
 		if got.Status != tc.status || got.Path != configPath() || got.Config.DefaultSite != "site" {
 			t.Errorf("%s: %s, want that status, the path and the default site", tc.status, out)
 		}
+	}
+}
+
+// TestSetupSavesAnEmptyGroup checks that adding a group without aliases counts
+// as a change, and that leaving a saved group as it is does not.
+func TestSetupSavesAnEmptyGroup(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.DefaultSite = "site"
+	add := func() bool {
+		t.Helper()
+		// No to the other sections, yes to groups, then one group with no alias.
+		changed, err := runInteractiveSetup(&cfg, strings.NewReader("n\nn\nn\nn\ny\nmine\n\n\n"), io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	if _, ok := cfg.Groups["mine"]; ok || !add() {
+		t.Error("a new group without aliases is not a change, so setup does not save it")
+	}
+	if add() {
+		t.Error("an unchanged group is a change")
 	}
 }
