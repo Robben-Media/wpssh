@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
@@ -174,8 +175,10 @@ type SitesAddCmd struct {
 
 func (c *SitesAddCmd) Run(globals *Globals) error {
 	paths := config.DefaultPaths()
-	if err := paths.EnsureDirs(); err != nil {
-		return err
+	if !globals.DryRun {
+		if err := paths.EnsureDirs(); err != nil {
+			return err
+		}
 	}
 
 	meta, err := registry.LoadMetadata(paths.SitesFile())
@@ -205,6 +208,10 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 	}
 	meta.Sites[c.Alias] = overlay
 
+	if globals.DryRun {
+		fmt.Fprintf(os.Stderr, "[dry-run] would update metadata for %s\n", c.Alias)
+		return nil
+	}
 	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
 		return err
 	}
@@ -228,6 +235,10 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 		return nil
 	}
 
+	if globals.DryRun {
+		fmt.Fprintf(os.Stderr, "[dry-run] would remove metadata for %s\n", c.Alias)
+		return nil
+	}
 	delete(meta.Sites, c.Alias)
 	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
 		return err
