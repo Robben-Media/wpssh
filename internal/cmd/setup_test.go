@@ -59,6 +59,8 @@ func TestApplySetupFlags_InvalidFormat(t *testing.T) {
 func TestSetupRunWithIO_NonInteractiveSavesConfig(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 
 	cmd := &SetupCmd{
 		DefaultSite:    "prod-main",
