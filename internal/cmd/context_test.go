@@ -1,0 +1,83 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+)
+
+func TestRegistryDNS(t *testing.T) {
+	wpPath := fakeSite(t, "standard")
+	home := os.Getenv("HOME")
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host other\n HostName other.invalid.\nHost site\n HostName 127.0.0.1\n Port 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config", "wpgo", "config.json"), []byte(`{"default_site":"site"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var queried atomic.Bool
+	old := net.DefaultResolver
+	t.Cleanup(func() { net.DefaultResolver = old })
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		queried.Store(true)
+		return nil, errors.New("offline")
+	}}
+
+	for _, alias := range []string{"", "missing", "other"} {
+		t.Run("site="+alias, func(t *testing.T) {
+			queried.Store(false)
+			rc, err := NewRunContext(&Globals{Site: alias, NoCache: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rc.Close()
+			site, err := rc.ResolveSite()
+			if queried.Load() != (alias == "other") {
+				t.Errorf("unexpected DNS activity: %t", queried.Load())
+			}
+			if alias == "missing" {
+				if err == nil {
+					t.Error("unknown alias selected the default")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if alias == "" && (site.WPPath != wpPath || site.CanonicalHost != "127.0.0.1:2222") {
+				t.Error("default site lost metadata or canonical host")
+			}
+			if alias == "other" && site.CanonicalHost != "other.invalid.:22" {
+				t.Error("selected site lost the DNS failure fallback")
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		run     func(*Globals) error
+		flags   Globals
+		wantDNS bool
+	}{
+		{"show", (&SitesShowCmd{Alias: "site"}).Run, Globals{}, false},
+		{"test", (&SitesTestCmd{All: true}).Run, Globals{}, false},
+		{"table", (&SitesListCmd{}).Run, Globals{}, false},
+		{"json", (&SitesListCmd{}).Run, Globals{JSON: true}, true},
+		{"group", (&SitesListCmd{}).Run, Globals{Group: "prime-vps"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queried.Store(false)
+			if err := tc.run(&tc.flags); err != nil {
+				t.Fatal(err)
+			}
+			if queried.Load() != tc.wantDNS {
+				t.Errorf("unexpected DNS activity: %t", queried.Load())
+			}
+		})
+	}
+}

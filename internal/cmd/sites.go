@@ -19,25 +19,25 @@ type SitesCmd struct {
 }
 
 // buildRegistry creates a Registry from the default paths.
-func buildRegistry() (*registry.Registry, *config.Config, error) {
+func buildRegistry(opts registry.RegistryOptions) (*registry.Registry, error) {
 	paths := config.DefaultPaths()
 	cfg, err := config.Load(paths.ConfigFile())
 	if err != nil {
-		return nil, nil, fmt.Errorf("load config: %w", err)
+		return nil, fmt.Errorf("load config: %w", err)
 	}
-	reg, err := registry.NewRegistry(registry.RegistryOptions{
-		UserGroups: cfg.UserGroups(),
-	})
+	opts.UserGroups = cfg.UserGroups()
+	reg, err := registry.NewRegistry(opts)
 	if err != nil {
-		return nil, nil, fmt.Errorf("build registry: %w", err)
+		return nil, fmt.Errorf("build registry: %w", err)
 	}
-	return reg, cfg, nil
+	return reg, nil
 }
 
 type SitesListCmd struct{}
 
 func (c *SitesListCmd) Run(globals *Globals) error {
-	reg, _, err := buildRegistry()
+	// JSON exposes canonical hosts and group membership can depend on them.
+	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: !globals.JSON && globals.Group == ""})
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ type SitesShowCmd struct {
 }
 
 func (c *SitesShowCmd) Run(globals *Globals) error {
-	reg, _, err := buildRegistry()
+	reg, err := buildRegistry(registry.RegistryOptions{OnlyAlias: c.Alias})
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 type SitesGroupsCmd struct{}
 
 func (c *SitesGroupsCmd) Run(globals *Globals) error {
-	reg, _, err := buildRegistry()
+	reg, err := buildRegistry(registry.RegistryOptions{})
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,7 @@ type SitesTestCmd struct {
 func (c *SitesTestCmd) Run(globals *Globals) error {
 	// SSH connectivity testing requires the SSH client (Phase 1).
 	// For now, verify the site exists in the registry.
-	reg, _, err := buildRegistry()
+	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: true})
 	if err != nil {
 		return err
 	}

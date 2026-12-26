@@ -27,7 +27,9 @@ type RegistryOptions struct {
 	MetadataPath string
 	// UserGroups are user-defined groups from app config (group name → aliases).
 	UserGroups map[string][]string
-	// SkipDNS disables DNS resolution for canonical host mapping (for testing).
+	// OnlyAlias limits the registry to one alias. Empty loads all sites.
+	OnlyAlias string
+	// SkipDNS disables DNS resolution for canonical host mapping.
 	SkipDNS bool
 }
 
@@ -66,6 +68,10 @@ func NewRegistry(opts RegistryOptions) (*Registry, error) {
 	}
 
 	for _, entry := range entries {
+		if opts.OnlyAlias != "" && entry.Alias != opts.OnlyAlias {
+			continue
+		}
+
 		site := &Site{
 			Alias:        entry.Alias,
 			Hostname:     entry.Hostname,

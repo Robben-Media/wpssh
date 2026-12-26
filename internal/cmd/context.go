@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -37,9 +38,11 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 
-	reg, err := registry.NewRegistry(registry.RegistryOptions{
-		UserGroups: cfg.UserGroups(),
-	})
+	opts := registry.RegistryOptions{UserGroups: cfg.UserGroups()}
+	if !g.IsBatchMode() {
+		opts.OnlyAlias = cmp.Or(g.Site, cfg.DefaultSite)
+	}
+	reg, err := registry.NewRegistry(opts)
 	if err != nil {
 		return nil, fmt.Errorf("build registry: %w", err)
 	}
@@ -91,10 +94,7 @@ func (rc *RunContext) Close() {
 
 // ResolveSite resolves the target site from --site flag or config default.
 func (rc *RunContext) ResolveSite() (*registry.Site, error) {
-	alias := rc.Globals.Site
-	if alias == "" {
-		alias = rc.Config.DefaultSite
-	}
+	alias := cmp.Or(rc.Globals.Site, rc.Config.DefaultSite)
 	if alias == "" {
 		return nil, fmt.Errorf("no site specified: use --site or set default_site in config")
 	}
