@@ -32,15 +32,15 @@ func makeSites(n int, canonicalHost string) []*registry.Site {
 
 func makeMixedSites() []*registry.Site {
 	return []*registry.Site{
-		{Alias: "site-a", CanonicalHost: "1.2.3.4:22", Tags: map[string]string{}},
-		{Alias: "site-b", CanonicalHost: "1.2.3.4:22", Tags: map[string]string{}},
+		{Alias: "site-a", CanonicalHost: "192.0.2.30:22", Tags: map[string]string{}},
+		{Alias: "site-b", CanonicalHost: "192.0.2.30:22", Tags: map[string]string{}},
 		{Alias: "site-c", CanonicalHost: "5.6.7.8:22", Tags: map[string]string{}},
 	}
 }
 
 func TestExecutor_Sequential_AllOK(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(3, "1.2.3.4:22")
+	sites := makeSites(3, "192.0.2.30:22")
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
 		return fmt.Sprintf("done %s", site.Alias), nil
@@ -72,7 +72,7 @@ func TestExecutor_Sequential_AllOK(t *testing.T) {
 
 func TestExecutor_Sequential_WithFailures(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(3, "1.2.3.4:22")
+	sites := makeSites(3, "192.0.2.30:22")
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
 		if site.Alias == "site2" {
@@ -103,7 +103,7 @@ func TestExecutor_Sequential_WithFailures(t *testing.T) {
 
 func TestExecutor_DryRun(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(3, "1.2.3.4:22")
+	sites := makeSites(3, "192.0.2.30:22")
 	called := false
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
@@ -134,7 +134,7 @@ func TestExecutor_DryRun(t *testing.T) {
 
 func TestExecutor_SafetyGate_DestructiveBlocked(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(2, "1.2.3.4:22")
+	sites := makeSites(2, "192.0.2.30:22")
 	called := false
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
@@ -162,7 +162,7 @@ func TestExecutor_SafetyGate_DestructiveBlocked(t *testing.T) {
 
 func TestExecutor_SafetyGate_DestructiveWithYesOnly(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(2, "1.2.3.4:22")
+	sites := makeSites(2, "192.0.2.30:22")
 	called := false
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
@@ -191,7 +191,7 @@ func TestExecutor_SafetyGate_DestructiveWithYesOnly(t *testing.T) {
 
 func TestExecutor_SafetyGate_DestructiveAllowed(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(2, "1.2.3.4:22")
+	sites := makeSites(2, "192.0.2.30:22")
 
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
 		return "deleted", nil
@@ -214,7 +214,7 @@ func TestExecutor_SafetyGate_DestructiveAllowed(t *testing.T) {
 
 func TestExecutor_ContextCancellation(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(5, "1.2.3.4:22")
+	sites := makeSites(5, "192.0.2.30:22")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var count atomic.Int32
@@ -290,7 +290,7 @@ func TestExecutor_Parallel(t *testing.T) {
 
 func TestExecutor_SameHostSequential(t *testing.T) {
 	exec := NewExecutor()
-	sites := makeSites(3, "1.2.3.4:22") // all same host
+	sites := makeSites(3, "192.0.2.30:22") // all same host
 
 	var order []string
 	fn := func(ctx context.Context, site *registry.Site) (string, error) {
@@ -330,8 +330,8 @@ func TestGroupByCanonicalHost(t *testing.T) {
 	if len(groups) != 2 {
 		t.Fatalf("expected 2 groups, got %d", len(groups))
 	}
-	if len(groups["1.2.3.4:22"]) != 2 {
-		t.Errorf("expected 2 sites in group 1.2.3.4:22, got %d", len(groups["1.2.3.4:22"]))
+	if len(groups["192.0.2.30:22"]) != 2 {
+		t.Errorf("expected 2 sites in group 192.0.2.30:22, got %d", len(groups["192.0.2.30:22"]))
 	}
 	if len(groups["5.6.7.8:22"]) != 1 {
 		t.Errorf("expected 1 site in group 5.6.7.8:22, got %d", len(groups["5.6.7.8:22"]))

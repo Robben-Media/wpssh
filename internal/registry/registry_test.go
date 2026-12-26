@@ -85,7 +85,7 @@ Host *.example.com
     User wildcard
 
 Host realhost
-    HostName 1.2.3.4
+    HostName 192.0.2.30
 `
 	entries, err := ParseSSHConfigReader(strings.NewReader(sshConfig))
 	if err != nil {
@@ -511,7 +511,7 @@ func TestDetectHostType(t *testing.T) {
 		},
 		{
 			name:     "explicit wpengine",
-			site:     &Site{Hostname: "1.2.3.4", HostType: "wpengine"},
+			site:     &Site{Hostname: "192.0.2.30", HostType: "wpengine"},
 			expected: "wpengine",
 		},
 		{
@@ -531,7 +531,7 @@ func TestDetectHostType(t *testing.T) {
 		},
 		{
 			name:     "explicit wpengine in mixed case",
-			site:     &Site{Hostname: "1.2.3.4", HostType: "WPEngine"},
+			site:     &Site{Hostname: "192.0.2.30", HostType: "WPEngine"},
 			expected: "wpengine",
 		},
 		{
