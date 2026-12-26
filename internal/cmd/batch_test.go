@@ -43,3 +43,38 @@ func TestBatchSelectorsRunNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestEmptySelectorsRunNothing checks that a selector given without a value,
+// as a script with an unset variable gives it, does not fall back to the
+// default site.
+func TestEmptySelectorsRunNothing(t *testing.T) {
+	for name, argv := range map[string][]string{
+		"sites":           {"--sites=", "plugin", "update", "--all"},
+		"group":           {"--group=", "plugin", "update", "--all"},
+		"group, short":    {"-g", "", "plugin", "update", "--all"},
+		"site":            {"--site=", "plugin", "update", "--all"},
+		"sites, raw":      {"--sites=", "raw", "plugin", "list"},
+		"group, shortcut": {"--group=", "--yes", "update-all"},
+		"WPGO_SITES":      {"plugin", "update", "--all"},
+		"WPGO_GROUP":      {"plugin", "update", "--all"},
+		"WPGO_SITE":       {"plugin", "update", "--all"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			execs := sshSite(t, "standard")
+			cfg := filepath.Join(os.Getenv("HOME"), ".config", "wpgo", "config.json")
+			if err := os.WriteFile(cfg, []byte(`{"default_site":"site"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(name, "WPGO_") {
+				t.Setenv(name, "")
+			}
+			_, _, err := runCLI(t, argv...)
+			if got := execs(); len(got) != 0 {
+				t.Errorf("ran %q on the default site", got[0].command)
+			}
+			if err == nil || !strings.Contains(err.Error(), "--site") {
+				t.Errorf("err = %v, want a refusal that names --site", err)
+			}
+		})
+	}
+}

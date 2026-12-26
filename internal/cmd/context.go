@@ -31,12 +31,10 @@ type RunContext struct {
 
 // NewRunContext builds a fully wired RunContext from Globals.
 // The caller must call Close() when done to release SSH connections and cache.
-//
-// It refuses --sites and --group: a command runs on one site, and falling back
-// to --site or the default would run it on a site the caller did not select.
+// It refuses --sites, --group and an empty --site, see checkOneSite.
 func NewRunContext(g *Globals) (*RunContext, error) {
-	if g.IsBatchMode() {
-		return nil, fmt.Errorf("nothing was run: this command does not support --sites or --group yet. Run it once per site with --site")
+	if err := g.checkOneSite(); err != nil {
+		return nil, err
 	}
 	paths := config.DefaultPaths()
 	cfg, err := config.Load(paths.ConfigFile())

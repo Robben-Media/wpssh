@@ -105,7 +105,8 @@ Most commands require a target site:
 wpgo -s mysite plugin list
 
 # Several sites: run once per site. A command given --sites or --group
-# is refused before it connects; only `sites list` takes --group.
+# is refused before it connects; only `sites list` takes --group. An empty
+# --site, --sites or --group is refused too.
 for s in mysite1 mysite2; do wpgo -s "$s" plugin list; done
 
 # List the sites in a group
