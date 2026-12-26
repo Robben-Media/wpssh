@@ -104,11 +104,12 @@ Most commands require a target site:
 # Target a single site
 wpgo -s mysite plugin list
 
-# Target multiple sites (batch mode)
-wpgo --sites mysite1,mysite2 plugin list
+# Several sites: run once per site. A command given --sites or --group
+# is refused before it connects; only `sites list` takes --group.
+for s in mysite1 mysite2; do wpgo -s "$s" plugin list; done
 
-# Target a site group
-wpgo -g production plugin list
+# List the sites in a group
+wpgo -g production sites list
 
 # Use WPGO_SITE env var as default
 export WPGO_SITE=mysite
@@ -373,8 +374,8 @@ wpgo version                  # Show version
 | Flag | Description |
 |------|-------------|
 | `-s`, `--site` | Target site alias |
-| `--sites` | Multiple target sites (comma-separated, batch mode) |
-| `-g`, `--group` | Target site group |
+| `--sites` | Multiple target sites (not supported yet: refused) |
+| `-g`, `--group` | Site group for `sites list` (other site commands refuse it) |
 | `--json` | Output as JSON |
 | `--plain` | Output as plain text |
 | `-v`, `--verbose` | Verbose output |

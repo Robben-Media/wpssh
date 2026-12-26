@@ -3,8 +3,8 @@ package cmd
 // Globals holds flags that are available to every command.
 type Globals struct {
 	Site           string   `help:"Target site alias" short:"s" env:"WPGO_SITE"`
-	Sites          []string `help:"Multiple target sites (batch mode)" sep:","`
-	Group          string   `help:"Target site group" short:"g"`
+	Sites          []string `help:"Multiple target sites (not supported yet: refused, use --site once per site)" sep:","`
+	Group          string   `help:"Site group, for sites list (other commands refuse it, use --site once per site)" short:"g"`
 	JSON           bool     `help:"Output as JSON" xor:"format"`
 	Plain          bool     `help:"Output as plain text" xor:"format"`
 	Verbose        bool     `help:"Verbose output" short:"v"`
