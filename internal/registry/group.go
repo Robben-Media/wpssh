@@ -2,10 +2,9 @@ package registry
 
 import "strings"
 
-// GroupDef defines a site group with explicit members and auto-detection rules.
+// GroupDef defines a built-in site group by its auto-detection rule.
 type GroupDef struct {
-	Name    string   // Group name (e.g., "prime-vps", "wpengine")
-	Aliases []string // Explicit site aliases in this group
+	Name string // Group name (e.g., "prime-vps", "wpengine")
 	// AutoDetect is a function that returns true if a site should be auto-included.
 	AutoDetect func(site *Site) bool
 }
@@ -46,11 +45,6 @@ func MatchGroup(site *Site, groupName string, userGroups map[string][]string) bo
 		if g.Name == groupName {
 			if g.AutoDetect != nil && g.AutoDetect(site) {
 				return true
-			}
-			for _, alias := range g.Aliases {
-				if alias == site.Alias {
-					return true
-				}
 			}
 		}
 	}
