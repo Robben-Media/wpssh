@@ -30,7 +30,7 @@ func shellSite(t *testing.T, env ...string) (login string, calls func() string) 
 	sshSiteReplying(t, "standard", func(command string) (string, uint32) {
 		c := exec.Command("bash", "-c", command)
 		c.Dir = login
-		c.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + login}
+		c.Env = []string{"PATH=" + bin + ":" + login + "/bin:/usr/bin:/bin", "HOME=" + login}
 		c.Env = append(c.Env, env...)
 		out, err := c.Output()
 		if err != nil {
@@ -472,4 +472,28 @@ func TestHealthSaysUnknownForAFailedCount(t *testing.T) {
 			t.Errorf("status = %q, %v", out, err)
 		}
 	})
+}
+
+// TestHealthSaysUnknownForAFailedSize checks the two values that the health
+// script measures through a pipe.
+func TestHealthSaysUnknownForAFailedSize(t *testing.T) {
+	login, _ := shellSite(t, `STUB=case "$*" in "db size"*) exit 1;; esac`)
+	// A du that fails without output, found first through the login's PATH.
+	bin := filepath.Join(login, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "du"), []byte("#!/bin/bash\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := runCLI(t, "-s", "site", "--json", "health")
+	var got map[string]any
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+		t.Fatalf("health = %q, %v; want JSON", out, err)
+	}
+	for _, key := range []string{"db_size", "disk_usage"} {
+		if got[key] != "unknown" {
+			t.Errorf("%s = %q, want unknown", key, got[key])
+		}
+	}
 }

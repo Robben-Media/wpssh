@@ -47,7 +47,9 @@ theme_count=$(count wp theme list --format=count)
 active_theme=$(wp theme list --status=active --field=name 2>/dev/null || echo "unknown")
 
 # Database
-db_size=$(wp db size --size_format=mb 2>/dev/null | tail -1 || echo "unknown")
+# The status of a pipe is that of its last command, so look at the result.
+db_size=$(wp db size --size_format=mb 2>/dev/null | tail -1)
+db_size=${db_size:-unknown}
 table_count=$(count wp db tables --format=count)
 db_prefix=$(wp db prefix 2>/dev/null || echo "unknown")
 
@@ -67,7 +69,8 @@ home_url=$(wp option get home 2>/dev/null || echo "unknown")
 php_version=$(wp eval "echo phpversion();" 2>/dev/null || echo "unknown")
 
 # Disk usage (WordPress directory)
-disk_usage=$(du -sh . 2>/dev/null | cut -f1 || echo "unknown")
+disk_usage=$(du -sh . 2>/dev/null | cut -f1)
+disk_usage=${disk_usage:-unknown}
 
 cat <<ENDJSON
 {
