@@ -179,6 +179,11 @@ func (c *SitesAddCmd) Run(globals *Globals) error {
 		if err := paths.EnsureDirs(); err != nil {
 			return err
 		}
+		unlock, err := registry.LockMetadata(paths.SitesFiles()...)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 
 	// Save to the first file, and to another one that also knows the site, so
@@ -225,8 +230,17 @@ func (c *SitesRemoveCmd) Run(globals *Globals) error {
 	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
+	files := config.DefaultPaths().SitesFiles()
+	if !globals.DryRun {
+		unlock, err := registry.LockMetadata(files...)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+
 	var changed []registry.MetadataFile
-	for _, path := range config.DefaultPaths().SitesFiles() {
+	for _, path := range files {
 		meta, err := registry.LoadMetadata(path)
 		if err != nil {
 			return err

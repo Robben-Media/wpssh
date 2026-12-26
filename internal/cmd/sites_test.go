@@ -3,13 +3,18 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/builtbyrobben/wpssh/internal/registry"
 )
 
 // TestSitesDryRunKeepsOverlay checks that previewing sites add and remove
@@ -278,6 +283,75 @@ func TestSitesCommandsChangeBothFilesOrNone(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// TestSitesCommandsAtTheSameMoment checks that several sites add and sites
+// remove runs at once keep each other's changes, with one sites.json file and
+// with two.
+func TestSitesCommandsAtTheSameMoment(t *testing.T) {
+	const runs = 10
+	alias := func(kind string, i int) string { return fmt.Sprintf("%s-%d", kind, i) }
+	for _, two := range []bool{false, true} {
+		t.Run(fmt.Sprintf("two files %v", two), func(t *testing.T) {
+			saved := registry.Metadata{Sites: map[string]registry.SiteOverlay{}}
+			for i := range runs {
+				saved.Sites[alias("known", i)] = registry.SiteOverlay{Groups: []string{"g"}}
+				saved.Sites[alias("gone", i)] = registry.SiteOverlay{WPPath: "~/gone"}
+			}
+			data, err := json.Marshal(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := twoSitesFiles(t, "{}", "{}")
+			for _, file := range files {
+				if err := os.WriteFile(file, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			paths := files[:]
+			if !two {
+				t.Setenv("XDG_CONFIG_HOME", "")
+				paths = files[1:]
+			}
+
+			commands := make([]func(*Globals) error, 0, 3*runs)
+			for i := range runs {
+				commands = append(commands,
+					(&SitesAddCmd{Alias: alias("known", i), WPPath: "~/staging"}).Run,
+					(&SitesAddCmd{Alias: alias("new", i), WPPath: "~/staging"}).Run,
+					(&SitesRemoveCmd{Alias: alias("gone", i)}).Run)
+			}
+			if _, err := stdoutOf(t, func() error {
+				errs := make([]error, len(commands))
+				var wg sync.WaitGroup
+				for i, run := range commands {
+					wg.Go(func() { errs[i] = run(&Globals{}) })
+				}
+				wg.Wait()
+				return errors.Join(errs...)
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			for n, path := range paths {
+				got, err := registry.LoadMetadata(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i := range runs {
+					if o := got.Sites[alias("known", i)]; o.WPPath != "~/staging" || len(o.Groups) != 1 {
+						t.Errorf("file %d: %s = %+v, want the new path and the old group", n, alias("known", i), o)
+					}
+					if o := got.Sites[alias("new", i)]; n == 0 && o.WPPath != "~/staging" {
+						t.Errorf("file %d lost the path of %s", n, alias("new", i))
+					}
+					if _, ok := got.Sites[alias("gone", i)]; ok {
+						t.Errorf("file %d: %s is back", n, alias("gone", i))
+					}
+				}
+			}
+		})
 	}
 }
 
