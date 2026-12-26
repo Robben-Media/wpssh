@@ -424,3 +424,52 @@ func TestScriptPreviewsShowOnlyTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// TestHealthSaysUnknownForAFailedCount runs the real health script and checks
+// that a count or list the site could not give is null in JSON and "unknown"
+// in the text forms, while a real zero stays zero.
+func TestHealthSaysUnknownForAFailedCount(t *testing.T) {
+	keys := []string{"plugin_count", "plugin_updates_available", "theme_count", "db_table_count", "admin_count", "core_updates", "admin_users"}
+	report := func(t *testing.T) map[string]any {
+		t.Helper()
+		out, _, err := runCLI(t, "-s", "site", "--json", "health")
+		var got map[string]any
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("health = %q, %v; want JSON", out, err)
+		}
+		return got
+	}
+
+	for name, stub := range map[string]string{
+		"failed":       "exit 1",
+		"not a number": "echo 'Warning: demo'; exit 0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			shellSite(t, "STUB="+stub)
+			got := report(t)
+			for _, key := range keys {
+				if value, ok := got[key]; !ok || value != nil {
+					t.Errorf("%s = %v, want null", key, value)
+				}
+			}
+			for _, command := range []string{"health", "status"} {
+				if out, _, err := runCLI(t, "-s", "site", command); err != nil || !strings.Contains(out, "unknown installed, unknown updates") && !strings.Contains(out, "unknown plugins (unknown updates) | unknown themes") {
+					t.Errorf("%s = %q, %v; want unknown counts", command, out, err)
+				}
+			}
+		})
+	}
+
+	t.Run("none", func(t *testing.T) {
+		shellSite(t, `STUB=case "$*" in *check-update*) exit 0;; esac`)
+		got := report(t)
+		for _, key := range keys {
+			if s := fmt.Sprint(got[key]); s != "0" && s != "[]" {
+				t.Errorf("%s = %s, want none", key, s)
+			}
+		}
+		if out, _, err := runCLI(t, "-s", "site", "status"); err != nil || !strings.Contains(out, "0 plugins | 0 themes") {
+			t.Errorf("status = %q, %v", out, err)
+		}
+	})
+}

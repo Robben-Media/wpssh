@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -301,22 +302,35 @@ func shellQuote(s string) string {
 	return result
 }
 
+// remoteCount is a count from health-check.sh, which is null when the site
+// gave none.
+type remoteCount struct{ n *int }
+
+func (c *remoteCount) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &c.n) }
+
+func (c remoteCount) String() string {
+	if c.n == nil {
+		return "unknown"
+	}
+	return strconv.Itoa(*c.n)
+}
+
 // formatHealthOutput displays health check results as a human-readable table.
 func formatHealthOutput(output string) error {
 	var h struct {
-		CoreVersion   string `json:"core_version"`
-		PluginCount   int    `json:"plugin_count"`
-		PluginUpdates int    `json:"plugin_updates_available"`
-		ThemeCount    int    `json:"theme_count"`
-		ActiveTheme   string `json:"active_theme"`
-		DBSize        string `json:"db_size"`
-		DBTableCount  int    `json:"db_table_count"`
-		AdminCount    int    `json:"admin_count"`
-		CronStatus    string `json:"cron_status"`
-		SiteURL       string `json:"site_url"`
-		HomeURL       string `json:"home_url"`
-		PHPVersion    string `json:"php_version"`
-		DiskUsage     string `json:"disk_usage"`
+		CoreVersion   string      `json:"core_version"`
+		PluginCount   remoteCount `json:"plugin_count"`
+		PluginUpdates remoteCount `json:"plugin_updates_available"`
+		ThemeCount    remoteCount `json:"theme_count"`
+		ActiveTheme   string      `json:"active_theme"`
+		DBSize        string      `json:"db_size"`
+		DBTableCount  remoteCount `json:"db_table_count"`
+		AdminCount    remoteCount `json:"admin_count"`
+		CronStatus    string      `json:"cron_status"`
+		SiteURL       string      `json:"site_url"`
+		HomeURL       string      `json:"home_url"`
+		PHPVersion    string      `json:"php_version"`
+		DiskUsage     string      `json:"disk_usage"`
 	}
 	if err := json.Unmarshal([]byte(output), &h); err != nil {
 		fmt.Println(output)
@@ -328,10 +342,10 @@ func formatHealthOutput(output string) error {
 	fmt.Printf("  PHP:           %s\n", h.PHPVersion)
 	fmt.Printf("  Site URL:      %s\n", h.SiteURL)
 	fmt.Printf("  Home URL:      %s\n", h.HomeURL)
-	fmt.Printf("  Plugins:       %d installed, %d updates available\n", h.PluginCount, h.PluginUpdates)
-	fmt.Printf("  Themes:        %d installed, active: %s\n", h.ThemeCount, h.ActiveTheme)
-	fmt.Printf("  Database:      %s (%d tables)\n", h.DBSize, h.DBTableCount)
-	fmt.Printf("  Admin users:   %d\n", h.AdminCount)
+	fmt.Printf("  Plugins:       %s installed, %s updates available\n", h.PluginCount, h.PluginUpdates)
+	fmt.Printf("  Themes:        %s installed, active: %s\n", h.ThemeCount, h.ActiveTheme)
+	fmt.Printf("  Database:      %s (%s tables)\n", h.DBSize, h.DBTableCount)
+	fmt.Printf("  Admin users:   %s\n", h.AdminCount)
 	fmt.Printf("  Cron:          %s\n", h.CronStatus)
 	fmt.Printf("  Disk usage:    %s\n", h.DiskUsage)
 
@@ -341,24 +355,24 @@ func formatHealthOutput(output string) error {
 // formatStatusOutput displays a compact status overview.
 func formatStatusOutput(output string) error {
 	var h struct {
-		CoreVersion   string `json:"core_version"`
-		PluginCount   int    `json:"plugin_count"`
-		PluginUpdates int    `json:"plugin_updates_available"`
-		ThemeCount    int    `json:"theme_count"`
-		DBSize        string `json:"db_size"`
-		PHPVersion    string `json:"php_version"`
-		SiteURL       string `json:"site_url"`
+		CoreVersion   string      `json:"core_version"`
+		PluginCount   remoteCount `json:"plugin_count"`
+		PluginUpdates remoteCount `json:"plugin_updates_available"`
+		ThemeCount    remoteCount `json:"theme_count"`
+		DBSize        string      `json:"db_size"`
+		PHPVersion    string      `json:"php_version"`
+		SiteURL       string      `json:"site_url"`
 	}
 	if err := json.Unmarshal([]byte(output), &h); err != nil {
 		fmt.Println(output)
 		return nil
 	}
 
-	fmt.Printf("WP %s | PHP %s | %d plugins", h.CoreVersion, h.PHPVersion, h.PluginCount)
-	if h.PluginUpdates > 0 {
-		fmt.Printf(" (%d updates)", h.PluginUpdates)
+	fmt.Printf("WP %s | PHP %s | %s plugins", h.CoreVersion, h.PHPVersion, h.PluginCount)
+	if h.PluginUpdates.n == nil || *h.PluginUpdates.n > 0 {
+		fmt.Printf(" (%s updates)", h.PluginUpdates)
 	}
-	fmt.Printf(" | %d themes | DB %s\n", h.ThemeCount, h.DBSize)
+	fmt.Printf(" | %s themes | DB %s\n", h.ThemeCount, h.DBSize)
 	fmt.Printf("%s\n", h.SiteURL)
 
 	return nil
