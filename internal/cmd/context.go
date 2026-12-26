@@ -31,18 +31,21 @@ type RunContext struct {
 
 // NewRunContext builds a fully wired RunContext from Globals.
 // The caller must call Close() when done to release SSH connections and cache.
+// It refuses --sites, --group and an empty --site, see checkOneSite.
 func NewRunContext(g *Globals) (*RunContext, error) {
+	if err := g.checkOneSite(); err != nil {
+		return nil, err
+	}
 	paths := config.DefaultPaths()
 	cfg, err := config.Load(paths.ConfigFile())
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
 
-	opts := registry.RegistryOptions{UserGroups: cfg.UserGroups()}
-	if !g.IsBatchMode() {
-		opts.OnlyAlias = cmp.Or(g.Site, cfg.DefaultSite)
-	}
-	reg, err := registry.NewRegistry(opts)
+	reg, err := registry.NewRegistry(registry.RegistryOptions{
+		UserGroups: cfg.UserGroups(),
+		OnlyAlias:  cmp.Or(g.Site, cfg.DefaultSite),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build registry: %w", err)
 	}
@@ -59,8 +62,10 @@ func NewRunContext(g *Globals) (*RunContext, error) {
 	pool := internalssh.NewPool(limiter, 5*time.Minute)
 	sshClient := internalssh.NewSSHClient(pool)
 
+	// A preview runs nothing, so it has no result to store, must not answer
+	// from an earlier one and changes nothing that would outdate one.
 	var cacheStore *cache.Cache
-	if !g.NoCache {
+	if !g.NoCache && !g.DryRun {
 		cacheStore, err = cache.New(paths.CacheDB())
 		if err != nil {
 			// Non-fatal: proceed without cache.
@@ -112,9 +117,11 @@ func (rc *RunContext) ExecWP(ctx context.Context, site *registry.Site, cmd *wpcl
 	return rc.exec(ctx, site, wpCmd, cmd.Display(site.WPPath))
 }
 
-// ExecScript executes a fixed shell script on a site and returns the result.
+// ExecScript executes a fixed shell script in a site's WordPress path and
+// returns the result.
 func (rc *RunContext) ExecScript(ctx context.Context, site *registry.Site, script string) (internalssh.ExecResult, error) {
-	return rc.exec(ctx, site, script, script)
+	remoteCmd := adapter.BuildScript(site, script)
+	return rc.exec(ctx, site, remoteCmd, remoteCmd)
 }
 
 // exec runs remoteCmd on a site. Verbose and dry-run output print shown.
@@ -159,14 +166,21 @@ func (rc *RunContext) ExecWPStdin(ctx context.Context, site *registry.Site, wpCm
 	return a.ExecStdin(ctx, rc.SSHClient, site, wpCmd, stdin)
 }
 
+// siteCacheKey identifies a command's result on the installation that site points
+// at now, so that a site moved to another host, login or path gets no result
+// of the old one.
+func siteCacheKey(site *registry.Site, commandCacheKey string) string {
+	target := fmt.Sprintf("%q %q@%q:%d %q", site.Alias, site.User, site.Hostname, site.Port, site.WPPath)
+	return cache.MakeCacheKey(target, commandCacheKey)
+}
+
 // CacheGet checks the cache for a stored result. Returns the cached data
 // string or empty string on miss. Handles nil cache gracefully.
-func (rc *RunContext) CacheGet(siteAlias, commandCacheKey string) string {
+func (rc *RunContext) CacheGet(site *registry.Site, commandCacheKey string) string {
 	if rc.Cache == nil {
 		return ""
 	}
-	key := cache.MakeCacheKey(siteAlias, commandCacheKey)
-	entry, err := rc.Cache.Get(siteAlias, key)
+	entry, err := rc.Cache.Get(site.Alias, siteCacheKey(site, commandCacheKey))
 	if err != nil || entry == nil {
 		return ""
 	}
@@ -181,14 +195,13 @@ func (rc *RunContext) CacheGet(siteAlias, commandCacheKey string) string {
 }
 
 // CacheSet stores a result in the cache. Handles nil cache gracefully.
-func (rc *RunContext) CacheSet(siteAlias, commandCacheKey, command, data, category string, ttlSeconds int) {
+func (rc *RunContext) CacheSet(site *registry.Site, commandCacheKey, command, data, category string, ttlSeconds int) {
 	if rc.Cache == nil {
 		return
 	}
-	key := cache.MakeCacheKey(siteAlias, commandCacheKey)
 	entry := &cache.CacheEntry{
-		SiteAlias:  siteAlias,
-		CacheKey:   key,
+		SiteAlias:  site.Alias,
+		CacheKey:   siteCacheKey(site, commandCacheKey),
 		Command:    command,
 		Data:       data,
 		FetchedAt:  time.Now(),

@@ -27,6 +27,13 @@ type remoteExec struct {
 // EOF and answers like wp: "Success" and exit 0.
 func sshSite(t *testing.T, hostType string) (execs func() []remoteExec) {
 	t.Helper()
+	return sshSiteReplying(t, hostType, func(string) (string, uint32) { return "Success: Updated post 7.\n", 0 })
+}
+
+// sshSiteReplying is sshSite with the stdout and exit status the server gives
+// for each command.
+func sshSiteReplying(t *testing.T, hostType string, reply func(command string) (stdout string, status uint32)) (execs func() []remoteExec) {
+	t.Helper()
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +86,9 @@ func sshSite(t *testing.T, hostType string) (execs func() []remoteExec) {
 							mu.Lock()
 							got = append(got, remoteExec{payload.Command, string(in)})
 							mu.Unlock()
-							_, _ = ch.Write([]byte("Success: Updated post 7.\n"))
-							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+							stdout, status := reply(payload.Command)
+							_, _ = ch.Write([]byte(stdout))
+							_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
 							return
 						}
 					}()
@@ -106,6 +114,11 @@ func sshSite(t *testing.T, hostType string) (execs func() []remoteExec) {
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	sshConfig := "Host site\n  HostName 127.0.0.1\n  Port " + port + "\n  User u\n  IdentityFile " + keyPath + "\n"
 	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte(sshConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The default half second between commands would only slow the tests.
+	config := `{"rate_limits":{"127.0.0.1:` + port + `":{"delay":1000000,"max_conns":3}}}`
+	if err := os.WriteFile(filepath.Join(home, ".config", "wpgo", "config.json"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SSH_AUTH_SOCK", "")

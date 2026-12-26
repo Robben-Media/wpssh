@@ -21,3 +21,10 @@ func BuildCommand(site *registry.Site, cmd *wpcli.Command) (string, error) {
 	}
 	return cmd.Build(site.WPPath), nil
 }
+
+// BuildScript returns the remote command line that runs script in site's
+// WordPress path, as BuildCommand does for a wp command. script must be fixed
+// text, because it is sent as it is.
+func BuildScript(site *registry.Site, script string) string {
+	return wpcli.InPath(site.WPPath) + script
+}

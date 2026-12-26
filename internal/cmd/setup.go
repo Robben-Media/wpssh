@@ -22,13 +22,18 @@ type SetupCmd struct {
 }
 
 func (c *SetupCmd) Run(g *Globals) error {
+	if err := g.checkOneSite(); err != nil {
+		return err
+	}
 	return c.runWithIO(g, os.Stdin, os.Stdout)
 }
 
 func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 	paths := config.DefaultPaths()
-	if err := paths.EnsureDirs(); err != nil {
-		return err
+	if !g.DryRun {
+		if err := paths.EnsureDirs(); err != nil {
+			return err
+		}
 	}
 
 	cfgPath := paths.ConfigFile()
@@ -54,6 +59,12 @@ func (c *SetupCmd) runWithIO(g *Globals, in io.Reader, out io.Writer) error {
 	exists := fileExists(cfgPath)
 	if !changed && exists {
 		fmt.Fprintf(out, "No changes made. Existing config: %s\n", cfgPath)
+		return nil
+	}
+
+	if g.DryRun {
+		fmt.Fprintf(out, "[dry-run] Would save config: %s\n", cfgPath)
+		printSetupSummary(out, cfg)
 		return nil
 	}
 

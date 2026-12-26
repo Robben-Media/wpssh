@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/builtbyrobben/wpssh/internal/cache"
@@ -140,16 +139,8 @@ func (c *OptionListCmd) Run(g *Globals) error {
 	if c.Search != "" {
 		builder.Flag("search", c.Search)
 	}
-	cacheKey := builder.CacheKey()
 
-	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
-		options, err := wpcli.ParseJSON[wpcli.Option](cached)
-		if err == nil {
-			return rc.Formatter.Format(options)
-		}
-	}
-
+	// Never cached: the rows carry option values, which may hold secrets.
 	result, err := rc.ExecWP(context.Background(), site, builder)
 	if err != nil {
 		return err
@@ -160,11 +151,6 @@ func (c *OptionListCmd) Run(g *Globals) error {
 	options, err := wpcli.ParseJSON[wpcli.Option](result.Stdout)
 	if err != nil {
 		return err
-	}
-
-	// Store in cache.
-	if data, err := json.Marshal(options); err == nil {
-		rc.CacheSet(site.Alias, cacheKey, "option list", string(data), cache.CategoryOptions, cache.TTLOptions)
 	}
 
 	return rc.Formatter.Format(options)

@@ -3,6 +3,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/builtbyrobben/wpssh/internal/config"
@@ -36,6 +38,12 @@ func buildRegistry(opts registry.RegistryOptions) (*registry.Registry, error) {
 type SitesListCmd struct{}
 
 func (c *SitesListCmd) Run(globals *Globals) error {
+	if len(globals.Sites) > 0 || globals.given["sites"] {
+		return fmt.Errorf("sites list does not support --sites. Use --group, or sites show for one site")
+	}
+	if globals.Group == "" && globals.given["group"] {
+		return fmt.Errorf("--group (or WPGO_GROUP) is empty. Name the group, or leave it out to list all sites")
+	}
 	// JSON exposes canonical hosts and group membership can depend on them.
 	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: !globals.JSON && globals.Group == ""})
 	if err != nil {
@@ -82,6 +90,9 @@ type SitesShowCmd struct {
 }
 
 func (c *SitesShowCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	reg, err := buildRegistry(registry.RegistryOptions{OnlyAlias: c.Alias})
 	if err != nil {
 		return err
@@ -126,6 +137,9 @@ func (c *SitesShowCmd) Run(globals *Globals) error {
 type SitesGroupsCmd struct{}
 
 func (c *SitesGroupsCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	reg, err := buildRegistry(registry.RegistryOptions{})
 	if err != nil {
 		return err
@@ -173,39 +187,46 @@ type SitesAddCmd struct {
 }
 
 func (c *SitesAddCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	paths := config.DefaultPaths()
-	if err := paths.EnsureDirs(); err != nil {
-		return err
-	}
-
-	meta, err := registry.LoadMetadata(paths.SitesFile())
-	if err != nil {
-		return err
-	}
-
-	overlay := meta.Sites[c.Alias]
-	if c.WPPath != "" {
-		overlay.WPPath = c.WPPath
-	}
-	if c.HostType != "" {
-		overlay.HostType = c.HostType
-	}
-	if c.AddGroup != "" {
-		// Add group if not already present.
-		found := false
-		for _, g := range overlay.Groups {
-			if g == c.AddGroup {
-				found = true
-				break
-			}
+	if !globals.DryRun {
+		if err := paths.EnsureDirs(); err != nil {
+			return err
 		}
-		if !found {
+	}
+
+	// Save to the first file, and to another one that also knows the site, so
+	// that the files do not come to disagree.
+	var changed []registry.MetadataFile
+	for i, path := range paths.SitesFiles() {
+		meta, err := registry.LoadMetadata(path)
+		if err != nil {
+			return err
+		}
+		overlay, known := meta.Sites[c.Alias]
+		if i > 0 && !known {
+			continue
+		}
+		if c.WPPath != "" {
+			overlay.WPPath = c.WPPath
+		}
+		if c.HostType != "" {
+			overlay.HostType = c.HostType
+		}
+		if c.AddGroup != "" && !slices.Contains(overlay.Groups, c.AddGroup) {
 			overlay.Groups = append(overlay.Groups, c.AddGroup)
 		}
+		meta.Sites[c.Alias] = overlay
+		changed = append(changed, registry.MetadataFile{Path: path, Metadata: meta})
 	}
-	meta.Sites[c.Alias] = overlay
 
-	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
+	if globals.DryRun {
+		fmt.Fprintf(os.Stderr, "[dry-run] would update metadata for %s\n", c.Alias)
+		return nil
+	}
+	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
 	fmt.Printf("Updated metadata for %s\n", c.Alias)
@@ -217,19 +238,31 @@ type SitesRemoveCmd struct {
 }
 
 func (c *SitesRemoveCmd) Run(globals *Globals) error {
-	paths := config.DefaultPaths()
-	meta, err := registry.LoadMetadata(paths.SitesFile())
-	if err != nil {
+	if err := globals.checkNoBatch(); err != nil {
 		return err
 	}
+	var changed []registry.MetadataFile
+	for _, path := range config.DefaultPaths().SitesFiles() {
+		meta, err := registry.LoadMetadata(path)
+		if err != nil {
+			return err
+		}
+		if _, ok := meta.Sites[c.Alias]; !ok {
+			continue
+		}
+		delete(meta.Sites, c.Alias)
+		changed = append(changed, registry.MetadataFile{Path: path, Metadata: meta})
+	}
 
-	if _, ok := meta.Sites[c.Alias]; !ok {
+	if len(changed) == 0 {
 		fmt.Printf("No metadata overlay found for %s\n", c.Alias)
 		return nil
 	}
-
-	delete(meta.Sites, c.Alias)
-	if err := registry.SaveMetadata(meta, paths.SitesFile()); err != nil {
+	if globals.DryRun {
+		fmt.Fprintf(os.Stderr, "[dry-run] would remove metadata for %s\n", c.Alias)
+		return nil
+	}
+	if err := registry.SaveMetadata(changed...); err != nil {
 		return err
 	}
 	fmt.Printf("Removed metadata for %s\n", c.Alias)
@@ -242,6 +275,9 @@ type SitesTestCmd struct {
 }
 
 func (c *SitesTestCmd) Run(globals *Globals) error {
+	if err := globals.checkNoBatch(); err != nil {
+		return err
+	}
 	// SSH connectivity testing requires the SSH client (Phase 1).
 	// For now, verify the site exists in the registry.
 	reg, err := buildRegistry(registry.RegistryOptions{SkipDNS: true})

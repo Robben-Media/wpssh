@@ -1,10 +1,16 @@
 package cmd
 
+import (
+	"fmt"
+
+	"github.com/alecthomas/kong"
+)
+
 // Globals holds flags that are available to every command.
 type Globals struct {
 	Site           string   `help:"Target site alias" short:"s" env:"WPGO_SITE"`
-	Sites          []string `help:"Multiple target sites (batch mode)" sep:","`
-	Group          string   `help:"Target site group" short:"g"`
+	Sites          []string `help:"Multiple target sites (not supported yet: refused, use --site once per site)" sep:","`
+	Group          string   `help:"Site group, for sites list (other commands refuse it, use --site once per site)" short:"g"`
 	JSON           bool     `help:"Output as JSON" xor:"format"`
 	Plain          bool     `help:"Output as plain text" xor:"format"`
 	Verbose        bool     `help:"Verbose output" short:"v"`
@@ -14,9 +20,37 @@ type Globals struct {
 	Yes            bool     `help:"Skip confirmation prompts" short:"y"`
 	AckDestructive bool     `help:"Acknowledge destructive batch operations" name:"ack-destructive"`
 	Concurrency    int      `help:"Max parallel executions in batch mode" default:"1"`
+
+	given map[string]bool // flag name → given, see AfterApply
 }
 
-// IsBatchMode returns true if the command targets multiple sites.
-func (g *Globals) IsBatchMode() bool {
-	return len(g.Sites) > 0 || g.Group != ""
+// AfterApply notes which flags were given, on the command line or through a
+// WPGO_ variable. A script that passes an empty variable gives the flag too.
+func (g *Globals) AfterApply(ctx *kong.Context) error {
+	g.given = map[string]bool{}
+	for _, f := range ctx.Flags() {
+		g.given[f.Name] = f.Set
+	}
+	return nil
+}
+
+// checkNoBatch refuses --sites and --group. A command that ignored them would
+// act on something the caller did not select.
+func (g *Globals) checkNoBatch() error {
+	if len(g.Sites) > 0 || g.Group != "" || g.given["sites"] || g.given["group"] {
+		return fmt.Errorf("nothing was run: this command does not support --sites or --group. Run it once per site")
+	}
+	return nil
+}
+
+// checkOneSite refuses a selection other than one named site or none, which
+// means the default site.
+func (g *Globals) checkOneSite() error {
+	if err := g.checkNoBatch(); err != nil {
+		return fmt.Errorf("%w with --site", err)
+	}
+	if g.Site == "" && g.given["site"] {
+		return fmt.Errorf("nothing was run: --site (or WPGO_SITE) is empty. Name the site, or leave it out to use the default site")
+	}
+	return nil
 }

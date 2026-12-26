@@ -5,13 +5,28 @@
 # Output: JSON with each step result.
 
 results=""
+overall="ok"
 add_result() {
     local step="$1"
     local status="$2"
+    if [ "$status" = "failed" ]; then
+        overall="failed"
+    fi
     if [ -n "$results" ]; then
         results="${results},"
     fi
     results="${results}{\"step\":\"${step}\",\"status\":\"${status}\"}"
+}
+
+# active exits 0 when the plugin is active, 1 when it is not, and 2 when wp could
+# not tell. wp itself exits 1 for "no" and also for errors that it prints.
+active() {
+    local err code=0
+    err=$(wp plugin is-active "$1" 2>&1 >/dev/null) || code=$?
+    if [ "$code" -gt 1 ] || { [ "$code" -eq 1 ] && [[ $'\n'$err == *$'\nError:'* ]]; }; then
+        return 2
+    fi
+    return "$code"
 }
 
 # Step 1: Flush object cache.
@@ -36,30 +51,36 @@ else
 fi
 
 # Step 4: LiteSpeed Cache (if active).
-if wp plugin is-active litespeed-cache 2>/dev/null; then
+active litespeed-cache
+case $? in
+0)
     if wp litespeed-purge all 2>/dev/null; then
         add_result "litespeed_purge" "ok"
     else
         add_result "litespeed_purge" "failed"
     fi
-else
-    add_result "litespeed_purge" "skipped"
-fi
+    ;;
+1) add_result "litespeed_purge" "skipped" ;;
+*) add_result "litespeed_purge" "failed" ;;
+esac
 
 # Step 5: WP Rocket (if active).
-if wp plugin is-active wp-rocket 2>/dev/null; then
+active wp-rocket
+case $? in
+0)
     if wp rocket clean --confirm 2>/dev/null; then
         add_result "wp_rocket_clean" "ok"
     else
         add_result "wp_rocket_clean" "failed"
     fi
-else
-    add_result "wp_rocket_clean" "skipped"
-fi
+    ;;
+1) add_result "wp_rocket_clean" "skipped" ;;
+*) add_result "wp_rocket_clean" "failed" ;;
+esac
 
 cat <<ENDJSON
 {
-  "status": "ok",
+  "status": "$overall",
   "steps": [$results]
 }
 ENDJSON

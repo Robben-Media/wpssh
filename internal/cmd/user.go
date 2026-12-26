@@ -91,7 +91,7 @@ func (c *UserListCmd) Run(g *Globals) error {
 	cacheKey := builder.CacheKey()
 
 	// Check cache first.
-	if cached := rc.CacheGet(site.Alias, cacheKey); cached != "" {
+	if cached := rc.CacheGet(site, cacheKey); cached != "" {
 		users, err := wpcli.ParseJSON[wpcli.User](cached)
 		if err == nil {
 			return rc.Formatter.Format(users)
@@ -113,7 +113,7 @@ func (c *UserListCmd) Run(g *Globals) error {
 
 	// Store in cache.
 	if data, err := json.Marshal(users); err == nil {
-		rc.CacheSet(site.Alias, cacheKey, "user list", string(data), cache.CategoryUsers, cache.TTLUsers)
+		rc.CacheSet(site, cacheKey, "user list", string(data), cache.CategoryUsers, cache.TTLUsers)
 	}
 
 	return rc.Formatter.Format(users)
