@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,7 +91,7 @@ func TestHTTPDiscoveryAndCalls(t *testing.T) {
 			}
 			names = append(names, tool.Name)
 		}
-		if len(names) != 7 || contains(names, "activate_plugin") {
+		if len(names) != 7 || slices.Contains(names, "activate_plugin") {
 			t.Fatalf("read-only catalog = %v", names)
 		}
 		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -245,13 +246,4 @@ func TestHTTPSAndOriginProtection(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("cross-origin request status=%d, want 403", resp.StatusCode)
 	}
-}
-
-func contains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
-	}
-	return false
 }
