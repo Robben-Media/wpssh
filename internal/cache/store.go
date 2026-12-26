@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 )
@@ -103,16 +102,6 @@ func (c *Cache) Invalidate(siteAlias string, categories []string) error {
 		return fmt.Errorf("cache invalidate categories: %w", err)
 	}
 	return nil
-}
-
-// InvalidateCategory removes all cache entries for a site in a single category.
-func (c *Cache) InvalidateCategory(siteAlias, category string) error {
-	return c.Invalidate(siteAlias, []string{category})
-}
-
-// InvalidateSite removes ALL cache entries for a site (all categories).
-func (c *Cache) InvalidateSite(siteAlias string) error {
-	return c.Invalidate(siteAlias, nil)
 }
 
 // InvalidateAll removes all cache entries.
@@ -219,13 +208,4 @@ func (c *Cache) SetSnapshot(snapshot *SiteSnapshot) error {
 		return fmt.Errorf("set snapshot: %w", err)
 	}
 	return nil
-}
-
-// DBSizeBytes returns the database file size in bytes, or 0 if unavailable.
-func DBSizeBytes(dbPath string) int64 {
-	info, err := os.Stat(dbPath)
-	if err != nil {
-		return 0
-	}
-	return info.Size()
 }

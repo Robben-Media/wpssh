@@ -580,7 +580,7 @@ func TestQueryKeyedSeparation(t *testing.T) {
 		Command:    "plugin list --format=json",
 		Data:       `[{"name":"akismet"},{"name":"jetpack"}]`,
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLPlugins,
+		TTLSeconds: 3600,
 		Category:   CategoryPlugins,
 	}
 	entry2 := &CacheEntry{
@@ -589,7 +589,7 @@ func TestQueryKeyedSeparation(t *testing.T) {
 		Command:    "plugin list --format=json --status=active",
 		Data:       `[{"name":"akismet"}]`,
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLPlugins,
+		TTLSeconds: 3600,
 		Category:   CategoryPlugins,
 	}
 
@@ -653,7 +653,7 @@ func TestOptionsMetadataOnly(t *testing.T) {
 		Command:    "option list --format=json",
 		Data:       string(data),
 		FetchedAt:  time.Now().UTC().Truncate(time.Second),
-		TTLSeconds: TTLOptions,
+		TTLSeconds: 1800,
 		Category:   CategoryOptions,
 	}
 
@@ -773,7 +773,7 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 }
 
-func TestInvalidateCategoryConvenience(t *testing.T) {
+func TestInvalidateByCategoryConstant(t *testing.T) {
 	c := newTestCache(t)
 
 	if err := c.Set(&CacheEntry{
@@ -791,8 +791,8 @@ func TestInvalidateCategoryConvenience(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := c.InvalidateCategory("site1", CategoryPlugins); err != nil {
-		t.Fatalf("InvalidateCategory error: %v", err)
+	if err := c.Invalidate("site1", []string{CategoryPlugins}); err != nil {
+		t.Fatalf("Invalidate error: %v", err)
 	}
 
 	got, _ := c.Get("site1", "k1")
@@ -802,53 +802,5 @@ func TestInvalidateCategoryConvenience(t *testing.T) {
 	got, _ = c.Get("site1", "k2")
 	if got == nil {
 		t.Error("themes should still exist")
-	}
-}
-
-func TestInvalidateSiteConvenience(t *testing.T) {
-	c := newTestCache(t)
-
-	for _, e := range []*CacheEntry{
-		{SiteAlias: "site1", CacheKey: "k1", Command: "plugin list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: CategoryPlugins},
-		{SiteAlias: "site1", CacheKey: "k2", Command: "theme list", Data: "[]", FetchedAt: time.Now().UTC().Truncate(time.Second), TTLSeconds: 3600, Category: CategoryThemes},
-	} {
-		if err := c.Set(e); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := c.InvalidateSite("site1"); err != nil {
-		t.Fatalf("InvalidateSite error: %v", err)
-	}
-
-	got, _ := c.Get("site1", "k1")
-	if got != nil {
-		t.Error("site1 plugins should be invalidated")
-	}
-	got, _ = c.Get("site1", "k2")
-	if got != nil {
-		t.Error("site1 themes should be invalidated")
-	}
-}
-
-func TestDefaultTTLConstants(t *testing.T) {
-	// Verify TTL constants match the plan specification.
-	if TTLPlugins != 3600 {
-		t.Errorf("TTLPlugins = %d, want 3600", TTLPlugins)
-	}
-	if TTLThemes != 3600 {
-		t.Errorf("TTLThemes = %d, want 3600", TTLThemes)
-	}
-	if TTLCore != 86400 {
-		t.Errorf("TTLCore = %d, want 86400", TTLCore)
-	}
-	if TTLUsers != 21600 {
-		t.Errorf("TTLUsers = %d, want 21600", TTLUsers)
-	}
-	if TTLOptions != 1800 {
-		t.Errorf("TTLOptions = %d, want 1800", TTLOptions)
-	}
-	if TTLSnapshot != 14400 {
-		t.Errorf("TTLSnapshot = %d, want 14400", TTLSnapshot)
 	}
 }
