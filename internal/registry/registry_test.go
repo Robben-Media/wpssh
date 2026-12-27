@@ -755,6 +755,10 @@ func TestSaveMetadataPutsFilesBack(t *testing.T) {
 			if err := os.WriteFile(path, []byte(old), 0o640); err != nil {
 				t.Fatal(err)
 			}
+			// The caller's umask can remove group read permission at creation.
+			if err := os.Chmod(path, 0o640); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Cleanup(func() { rename = os.Rename })
 		rename = func(from, to string) error {

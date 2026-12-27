@@ -255,7 +255,23 @@ func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 			if name == "" {
 				break
 			}
-			out, _ := dryRunCLI(t, "standard", argv)
+			// Parse resets the bound values. Reuse the command model only for
+			// this slot, whose cases all supply the same flags and arguments.
+			var cli CLI
+			p, err := kong.New(&cli, slotOptions...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dryRunCLI := func(host string, args []string) (string, error) {
+				t.Helper()
+				fakeSite(t, host)
+				ctx, err := p.Parse(append([]string{"--site=site", "--no-cache", "--yes", "--dry-run"}, args...))
+				if err != nil {
+					t.Fatalf("parse %q: %v", args, err)
+				}
+				return captureStderr(t, func() error { return ctx.Run(&cli.Globals) })
+			}
+			out, _ := dryRunCLI("standard", argv)
 			out, _, _ = strings.Cut(out, " > ") // A local dump path follows.
 			shown, hidden := strings.Contains(out, "sentinel"), strings.Contains(out, "<value, ")
 			if !shown && !hidden {
@@ -265,13 +281,13 @@ func TestEveryCommandEscapesOrRefusesItsValues(t *testing.T) {
 			if shown && !strings.Contains(out, "sentinel x'") {
 				t.Errorf("%s %s is sent unquoted: %s", path, name, out)
 			}
-			out, err := dryRunCLI(t, "wpengine", argv)
+			out, err = dryRunCLI("wpengine", argv)
 			if err == nil || !strings.Contains(err.Error(), "wp eval-file -") {
 				t.Errorf("%s %s is not refused on WP Engine: err %v, output %s", path, name, err, out)
 			}
 			argv, _ = slotArgv(leaf, slot, "--sentinel")
 			for _, host := range []string{"standard", "wpengine"} {
-				out, err := dryRunCLI(t, host, argv)
+				out, err := dryRunCLI(host, argv)
 				if strings.HasPrefix(name, "--") {
 					// wp reads --flag=value as one word.
 					if !strings.Contains(out, "='--sentinel'") {
@@ -296,22 +312,6 @@ var slotOptions = []kong.Option{
 	kong.Name("wpgo"),
 	kong.Exit(func(int) {}),
 	kong.Vars{"version": "test", "commit": "", "date": ""},
-}
-
-// dryRunCLI runs argv as wpgo --dry-run and returns its stderr.
-func dryRunCLI(t *testing.T, host string, argv []string) (string, error) {
-	t.Helper()
-	fakeSite(t, host)
-	var cli CLI
-	p, err := kong.New(&cli, slotOptions...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, err := p.Parse(append([]string{"--site=site", "--no-cache", "--yes", "--dry-run"}, argv...))
-	if err != nil {
-		t.Fatalf("parse %q: %v", argv, err)
-	}
-	return captureStderr(t, func() error { return ctx.Run(&cli.Globals) })
 }
 
 // slotArgv returns argv for leaf with value in its slot-th string flag or
