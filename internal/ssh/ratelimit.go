@@ -20,7 +20,6 @@ var DefaultHostConfig = HostConfig{
 
 // hostBucket tracks rate limiting state for a single canonical host (IP:port).
 type hostBucket struct {
-	config        HostConfig
 	baseDelay     time.Duration // Original configured delay (floor for recovery).
 	currentDelay  time.Duration // Dynamic delay (may increase on errors).
 	nextAllowedAt time.Time     // Next earliest start time.
@@ -39,9 +38,6 @@ type RateLimiter struct {
 // NewRateLimiter creates a rate limiter with optional per-host configurations.
 // The configs map is keyed by canonical host (IP:port).
 func NewRateLimiter(configs map[string]HostConfig) *RateLimiter {
-	if configs == nil {
-		configs = make(map[string]HostConfig)
-	}
 	return &RateLimiter{
 		buckets: make(map[string]*hostBucket),
 		configs: configs,
@@ -71,7 +67,6 @@ func (rl *RateLimiter) getBucket(canonicalHost string) *hostBucket {
 	}
 
 	b = &hostBucket{
-		config:       cfg,
 		baseDelay:    cfg.Delay,
 		currentDelay: cfg.Delay,
 		sem:          make(chan struct{}, cfg.MaxConns),

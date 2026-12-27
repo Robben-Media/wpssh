@@ -206,9 +206,6 @@ func runInteractiveSetup(cfg *config.Config, in io.Reader, out io.Writer) (bool,
 	if ok, err := p.yesNo("Add or update site groups?", len(cfg.Groups) == 0); err != nil {
 		return false, err
 	} else if ok {
-		if cfg.Groups == nil {
-			cfg.Groups = map[string]config.GroupConfig{}
-		}
 		for {
 			name, err := p.input("Group name (blank to finish)", "")
 			if err != nil {
